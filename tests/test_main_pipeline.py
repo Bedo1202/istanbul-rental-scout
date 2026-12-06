@@ -236,3 +236,52 @@ def test_configure_console_sets_replace_error_handler(monkeypatch):
 def test_main_returns_success_exit_code(pipeline_env):
 
     assert main.main() == 0
+
+
+# Terminal control characters (C7 regression)
+#
+# Before the fix, record IDs and error messages from source files were
+# printed as-is, so a value like "\x1b[2J" could clear or recolour the
+# user's terminal.
+
+@pytest.mark.parametrize("value, expected", [
+    ("TEST1001", "TEST1001"),
+    ("Üsküdar 2+1 🏠", "Üsküdar 2+1 🏠"),
+    ("\x1b[31mRED\x1b[0m", "?[31mRED?[0m"),
+    ("line1\nline2\r", "line1?line2?"),
+    ("tab\there\x00", "tab?here?"),
+    (12345, "12345")
+])
+def test_safe_text_replaces_control_characters(value, expected):
+
+    assert main.safe_text(value) == expected
+
+
+def test_safe_text_truncates_long_values():
+
+    result = main.safe_text("x" * 500)
+
+    assert result == "x" * main.MAX_TEXT_SHOWN + "..."
+
+
+def test_main_output_contains_no_control_characters(pipeline_env, capsys):
+
+    records = json.loads(
+        pipeline_env["json_path"].read_text(encoding="utf-8")
+    )
+    records.append({
+        "ilan_no": "\x1b[2JEVIL\x1b]0;title\x07",
+        "fiyat": "-1"
+    })
+
+    pipeline_env["json_path"].write_text(
+        json.dumps(records), encoding="utf-8"
+    )
+
+    main.main()
+
+    output = capsys.readouterr().out
+
+    assert "?[2JEVIL" in output
+    assert "\x1b" not in output
+    assert "\x07" not in output

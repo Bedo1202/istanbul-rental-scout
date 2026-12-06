@@ -50,6 +50,30 @@ SAMPLE_DATA_SOURCES = [
 # Maximum number of record errors printed per source.
 MAX_ERRORS_SHOWN = 5
 
+# Maximum length of source-derived text (IDs, error messages) printed.
+MAX_TEXT_SHOWN = 120
+
+
+def safe_text(value, limit=MAX_TEXT_SHOWN):
+    """
+    Make source-derived text safe to print to a terminal.
+
+    Control characters (e.g. ANSI escape sequences such as
+    "\\x1b[31m") are replaced with "?", so data from a listing source
+    cannot change the terminal's colours, cursor or title. Long values
+    are truncated.
+    """
+
+    text = "".join(
+        char if char.isprintable() else "?"
+        for char in str(value)
+    )
+
+    if len(text) > limit:
+        text = text[:limit] + "..."
+
+    return text
+
 
 def configure_console():
     """
@@ -129,7 +153,7 @@ def run_ingestion_stage(sources):
             error = item["source_error"]
             print(
                 f"Source skipped: {error['error_type']}: "
-                f"{error['message']}"
+                f"{safe_text(error['message'])}"
             )
             continue
 
@@ -147,9 +171,9 @@ def run_ingestion_stage(sources):
         for error in item["errors"][:MAX_ERRORS_SHOWN]:
             print(
                 f"  - record #{error['index']} "
-                f"(id: {error['record_id'] or 'unknown'}) "
+                f"(id: {safe_text(error['record_id'] or 'unknown')}) "
                 f"[{error['stage']}] "
-                f"{error['error_type']}: {error['message']}"
+                f"{error['error_type']}: {safe_text(error['message'])}"
             )
 
         hidden = len(item["errors"]) - MAX_ERRORS_SHOWN
