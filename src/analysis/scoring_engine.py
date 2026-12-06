@@ -1,4 +1,7 @@
 
+from analysis.filter_engine import normalize_text
+
+
 def clamp(value, minimum=0, maximum=100):
     """Keep a score within a specified range."""
     return max(minimum, min(value, maximum))
@@ -22,14 +25,20 @@ def calculate_price_score(price, profile):
 
 
 def calculate_location_score(district, profile):
-    """Score preferred districts equally."""
+    """
+    Score preferred districts equally.
+
+    Uses the same Turkish-aware normalization as the filter engine,
+    so "Üsküdar", "ÜSKÜDAR" and "Uskudar" are treated as the same
+    district in both stages.
+    """
 
     allowed_locations = [
-        location.casefold()
+        normalize_text(location)
         for location in profile["locations"]
     ]
 
-    if district.casefold() in allowed_locations:
+    if normalize_text(district) in allowed_locations:
         return 100
 
     return 0

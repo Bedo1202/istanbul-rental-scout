@@ -1,6 +1,7 @@
 
 import re
 
+from analysis.filter_engine import normalize_text
 from models.listing import Listing
 
 
@@ -29,6 +30,11 @@ PRICE_PATTERN = re.compile(
 # below SQLite's 64-bit INTEGER limit (larger values raise OverflowError).
 MAX_PRICE = 10_000_000
 MAX_OPTIONAL_INT = 10_000
+
+# Furnished keywords in normalize_text form (lowercase ASCII,
+# Turkish characters folded: "eşyalı" -> "esyali", "hayır" -> "hayir").
+FURNISHED_TRUE = {"evet", "esyali", "furnished", "yes", "true"}
+FURNISHED_FALSE = {"hayir", "esyasiz", "unfurnished", "no", "false"}
 
 
 def get_value(data, *keys):
@@ -131,7 +137,14 @@ def parse_optional_int(value, maximum=MAX_OPTIONAL_INT):
 
 
 def parse_furnished(value):
-    """Convert furnished information into True, False or None."""
+    """
+    Convert furnished information into True, False or None.
+
+    Text is normalized with the filter engine's Turkish-aware
+    normalize_text, so "EŞYALI", "Eşyalı", "Esyalı" and "esyali"
+    all become "esyali". (str.lower() turns "I" into "i", not "ı",
+    so "EŞYALI".lower() == "eşyali" matched neither spelling.)
+    """
 
     if isinstance(value, bool):
         return value
@@ -139,13 +152,12 @@ def parse_furnished(value):
     if not isinstance(value, str):
         return None
 
-    value = value.lower().strip()
+    value = normalize_text(value)
 
-    if value in ["evet", "eşyalı", "esyali", "furnished", "yes", "true"]:
+    if value in FURNISHED_TRUE:
         return True
 
-    if value in ["hayır", "hayir", "eşyasız", "esyasiz",
-                 "unfurnished", "no", "false"]:
+    if value in FURNISHED_FALSE:
         return False
 
     return None

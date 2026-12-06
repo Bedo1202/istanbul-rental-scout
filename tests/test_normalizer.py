@@ -308,3 +308,62 @@ def test_negative_building_age_becomes_none(json_record):
 def test_parse_furnished(value, expected):
 
     assert parse_furnished(value) is expected
+
+
+# 6. Turkish furnished spellings (Sprint 2 regression)
+#
+# Before the fix, parse_furnished used str.lower(). Python lowercases
+# "I" to "i" (not Turkish "ı"), so "EŞYALI".lower() == "eşyali", which
+# matched neither "eşyalı" nor "esyali" and returned None. The filter
+# then sent the listing to REVIEW instead of MATCH.
+
+@pytest.mark.parametrize("value", [
+    "EŞYALI", "Eşyalı", "eşyalı", "Esyali", "ESYALI",
+    "esyali", "Esyalı", "Eşyali", "  EŞYALI  ", "EVET", "Evet"
+])
+def test_turkish_furnished_spellings_are_true(value):
+
+    assert parse_furnished(value) is True
+
+
+@pytest.mark.parametrize("value", [
+    "EŞYASIZ", "Eşyasız", "eşyasız", "Esyasiz", "ESYASIZ",
+    "HAYIR", "Hayır", "hayir"
+])
+def test_turkish_unfurnished_spellings_are_false(value):
+
+    assert parse_furnished(value) is False
+
+
+@pytest.mark.parametrize("value", ["Kısmen eşyalı", "belki", "", "   "])
+def test_unknown_furnished_values_stay_none(value):
+
+    assert parse_furnished(value) is None
+
+
+def test_uppercase_turkish_listing_is_match_with_full_location(json_record):
+
+    from analysis.filter_engine import evaluate_listing
+    from analysis.scoring_engine import score_listing
+    from dataclasses import asdict
+
+    json_record["ilce"] = "ÜSKÜDAR"
+    json_record["esyali"] = "EŞYALI"
+
+    listing = asdict(normalize_listing(json_record, "json_import"))
+
+    profile = {
+        "budget": {"min": 20000, "max": 30000},
+        "locations": ["Kadikoy", "Uskudar"],
+        "rooms": "2+1",
+        "furnished": True,
+        "transport": {"maximum_walking_minutes": 15},
+        "scoring": {
+            "price": 35, "location": 30, "transport": 20,
+            "building": 10, "listing_quality": 5
+        }
+    }
+
+    assert listing["furnished"] is True
+    assert evaluate_listing(listing, profile)["status"] == "MATCH"
+    assert score_listing(listing, profile)["breakdown"]["location"] == 100
