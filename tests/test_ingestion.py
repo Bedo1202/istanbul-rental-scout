@@ -401,3 +401,17 @@ def test_non_scalar_values_are_reported_as_invalid(test_database):
     }
 
     assert saved["N1"]["neighborhood"] is None
+
+
+# 8. ID type drift does not create duplicates (C6)
+
+def test_integer_and_float_ids_are_the_same_listing(test_database):
+
+    first = ingest_records([make_record(1001)], "json_import")
+    second = ingest_records([make_record(1001.0)], "json_import")
+    third = ingest_records([make_record("1001")], "json_import")
+
+    assert first["counts"]["inserted"] == 1
+    assert second["counts"]["unchanged"] == 1
+    assert third["counts"]["unchanged"] == 1
+    assert len(db_manager.get_all_listings()) == 1

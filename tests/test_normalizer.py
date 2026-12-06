@@ -419,3 +419,25 @@ def test_numeric_neighborhood_is_stored_as_text(json_record):
     listing = normalize_listing(json_record, "json_import")
 
     assert listing.neighborhood == "5"
+
+
+# 8. Canonical listing IDs (C6 regression)
+#
+# Before the fix, str(1001.0) == "1001.0" while str(1001) == "1001", so
+# the same listing produced two deduplication keys and two database rows.
+
+@pytest.mark.parametrize("value, expected", [
+    (1001, "1001"),
+    (1001.0, "1001"),
+    ("1001", "1001"),
+    (" 1001 ", "1001"),
+    (1001.5, "1001.5"),
+    ("TEST1001", "TEST1001")
+])
+def test_listing_id_is_canonical(json_record, value, expected):
+
+    json_record["ilan_no"] = value
+
+    listing = normalize_listing(json_record, "json_import")
+
+    assert listing.source_listing_id == expected

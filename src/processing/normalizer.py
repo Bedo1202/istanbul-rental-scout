@@ -46,6 +46,21 @@ def is_scalar(value):
     )
 
 
+def normalize_listing_id(value):
+    """
+    Convert a listing identifier into its canonical text form.
+
+    Whole-number floats lose their ".0" so that 1001, 1001.0 and "1001"
+    produce the same deduplication key. Without this, a source that
+    switches between integer and float IDs would create duplicates.
+    """
+
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+
+    return str(value)
+
+
 def get_value(data, *keys):
     """
     Find the first available value from alternative field names.
@@ -222,7 +237,7 @@ def normalize_listing(raw_data, source):
 
     return Listing(
         source=source,
-        source_listing_id=str(listing_id),
+        source_listing_id=normalize_listing_id(listing_id),
         title=str(title),
         price=parse_price(price),
         district=str(district),
