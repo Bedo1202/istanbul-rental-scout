@@ -1,10 +1,28 @@
 
+import os
 import sqlite3
 from pathlib import Path
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-DB_PATH = PROJECT_ROOT / "data" / "rental_scout.db"
+DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "rental_scout.db"
+
+# Optional override, e.g. to run the application against a scratch database.
+DB_PATH_ENV_VAR = "RENTAL_SCOUT_DB_PATH"
+
+
+def resolve_db_path():
+    """Return the database path from the environment or the default."""
+
+    override = os.getenv(DB_PATH_ENV_VAR, "").strip()
+
+    if override:
+        return Path(override).expanduser()
+
+    return DEFAULT_DB_PATH
+
+
+DB_PATH = resolve_db_path()
 
 
 def get_connection():

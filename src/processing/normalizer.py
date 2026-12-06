@@ -4,11 +4,46 @@ import re
 from models.listing import Listing
 
 
+# Strict, anchored price format. The whole string must match:
+# - an optional currency marker before or after the amount (₺, TL, TRY)
+# - the amount as plain ASCII digits ("27500"), or thousands groups that
+#   consistently use one separator: dot ("27.500") or space ("27 500").
+# Anything else (glued numbers, decimals, signs, non-ASCII digits) is
+# rejected. [0-9] is used instead of \d so only ASCII digits match.
+PRICE_PATTERN = re.compile(
+    r"""
+    ^\s*
+    (?:(?:₺|tl|try)\s*)?
+    (?P<amount>
+        [0-9]+
+      | [1-9][0-9]{0,2}(?:\.[0-9]{3})+
+      | [1-9][0-9]{0,2}(?:[ \u00a0\u202f][0-9]{3})+
+    )
+    \s*(?:₺|tl|try)?
+    \s*$
+    """,
+    re.IGNORECASE | re.VERBOSE
+)
+
+# Upper bounds keep implausible values out of the database and well
+# below SQLite's 64-bit INTEGER limit (larger values raise OverflowError).
+MAX_PRICE = 10_000_000
+MAX_OPTIONAL_INT = 10_000
+
+
 def get_value(data, *keys):
-    """Find the first available value from alternative field names."""
+    """
+    Find the first available value from alternative field names.
+
+    Strings are stripped; empty or whitespace-only strings
+    are treated as missing.
+    """
 
     for key in keys:
         value = data.get(key)
+
+        if isinstance(value, str):
+            value = value.strip()
 
         if value is not None and value != "":
             return value
@@ -17,18 +52,82 @@ def get_value(data, *keys):
 
 
 def parse_price(value):
-    """Convert different price formats into an integer."""
+    """
+    Convert a price into a positive integer.
 
-    if isinstance(value, (int, float)):
-        return int(value)
+    Malformed prices raise ValueError instead of being converted
+    into a wrong value: negative, zero, fractional and
+    decimal-comma prices (e.g. "27.500,50") are rejected.
+    """
 
-    if isinstance(value, str):
-        digits = re.sub(r"[^\d]", "", value)
+    if isinstance(value, bool):
+        raise ValueError(f"Invalid price: {value}")
 
-        if digits:
-            return int(digits)
+    if isinstance(value, int):
+        price = value
 
-    raise ValueError(f"Invalid price: {value}")
+    elif isinstance(value, float):
+        if not value.is_integer():
+            raise ValueError(f"Invalid price: {value}")
+
+        price = int(value)
+
+    elif isinstance(value, str):
+        match = PRICE_PATTERN.match(value)
+
+        if match is None:
+            raise ValueError(f"Invalid price: {value}")
+
+        price = int(re.sub(r"[^0-9]", "", match.group("amount")))
+
+    else:
+        raise ValueError(f"Invalid price: {value}")
+
+    if price <= 0:
+        raise ValueError(f"Price must be positive: {value}")
+
+    if price > MAX_PRICE:
+        raise ValueError(f"Price exceeds maximum of {MAX_PRICE}: {value}")
+
+    return price
+
+
+def parse_optional_int(value, maximum=MAX_OPTIONAL_INT):
+    """
+    Convert an optional numeric field into a non-negative integer.
+
+    Returns None for missing, unparseable, fractional, negative or
+    excessively large values, so the listing is marked for review
+    instead of crashing the filtering, scoring or database stages.
+    """
+
+    if value is None or isinstance(value, bool):
+        return None
+
+    if isinstance(value, int):
+        number = value
+
+    elif isinstance(value, float):
+        if not value.is_integer():
+            return None
+
+        number = int(value)
+
+    elif isinstance(value, str):
+        text = value.strip()
+
+        if not (text.isascii() and text.isdigit()):
+            return None
+
+        number = int(text)
+
+    else:
+        return None
+
+    if number < 0 or number > maximum:
+        return None
+
+    return number
 
 
 def parse_furnished(value):
@@ -96,8 +195,10 @@ def normalize_listing(raw_data, source):
         ),
         listing_url=str(listing_url),
         neighborhood=get_value(raw_data, "neighborhood", "mahalle"),
-        building_age=get_value(raw_data, "building_age", "bina_yasi"),
-        metro_walking_minutes=get_value(
-            raw_data, "metro_walking_minutes", "metro_distance"
+        building_age=parse_optional_int(
+            get_value(raw_data, "building_age", "bina_yasi")
+        ),
+        metro_walking_minutes=parse_optional_int(
+            get_value(raw_data, "metro_walking_minutes", "metro_distance")
         )
     )
