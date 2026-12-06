@@ -124,3 +124,41 @@ def test_filter_listings_separates_results(
     assert len(results["MATCH"]) == 1
     assert len(results["REJECTED"]) == 1
     assert len(results["REVIEW"]) == 1
+
+
+# Room type spacing (Sprint 2 regression)
+#
+# Before the fix, "2 + 1" was compared as the text "2 + 1" against the
+# profile's "2+1", so a matching apartment was REJECTED with
+# "Room type does not match".
+
+@pytest.mark.parametrize("room_type", [
+    "2+1", "2 + 1", "2 +1", "2+ 1", " 2 + 1 ", "2 + 1"
+])
+def test_room_type_spacing_variants_match(profile, valid_listing, room_type):
+
+    valid_listing["room_type"] = room_type
+
+    result = evaluate_listing(valid_listing, profile)
+
+    assert result["status"] == "MATCH"
+
+
+@pytest.mark.parametrize("room_type", ["3+1", "3 + 1", "1+1", "21", "2+0"])
+def test_different_room_types_still_rejected(
+    profile, valid_listing, room_type
+):
+
+    valid_listing["room_type"] = room_type
+
+    result = evaluate_listing(valid_listing, profile)
+
+    assert result["status"] == "REJECTED"
+    assert "Room type does not match" in result["reasons"]
+
+
+def test_profile_room_type_with_spaces_matches(profile, valid_listing):
+
+    profile["rooms"] = "2 + 1"
+
+    assert evaluate_listing(valid_listing, profile)["status"] == "MATCH"

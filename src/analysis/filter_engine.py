@@ -23,6 +23,17 @@ def normalize_text(value):
     return value
 
 
+def normalize_room_type(value):
+    """
+    Normalize a room type for comparison.
+
+    Listings write the same layout as "2+1", "2 + 1" or "2 +1".
+    All whitespace is removed so these compare equal.
+    """
+
+    return "".join(normalize_text(value).split())
+
+
 def evaluate_listing(listing, profile):
     """Evaluate a listing against the search profile."""
 
@@ -59,7 +70,7 @@ def evaluate_listing(listing, profile):
     if not room_type:
         review_reasons.append("Room information missing")
 
-    elif normalize_text(room_type) != normalize_text(
+    elif normalize_room_type(room_type) != normalize_room_type(
         profile["rooms"]
     ):
         reasons.append("Room type does not match")
