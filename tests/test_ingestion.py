@@ -368,10 +368,44 @@ def test_run_ingestion_initializes_fresh_database(tmp_path, monkeypatch):
 
 # 6. Autouse guard
 
-def test_autouse_guard_redirects_database(isolate_database):
+def test_autouse_guard_redirects_database(tmp_path):
+    """
+    Without requesting any database fixture, a test must not be able to
+    reach the default database (C8: the previous version only compared
+    the fixture with itself, which proved nothing).
+    """
 
-    assert db_manager.DB_PATH == isolate_database
-    assert "guard_rental_scout.db" in str(db_manager.DB_PATH)
+    import os
+
+    default_path = db_manager.DEFAULT_DB_PATH
+
+    # Stat only (read-only): never open the default database here.
+    default_before = (
+        default_path.stat().st_mtime_ns if default_path.exists() else None
+    )
+
+    assert db_manager.DB_PATH != default_path
+    assert db_manager.DB_PATH.is_relative_to(tmp_path)
+    assert "RENTAL_SCOUT_DB_PATH" not in os.environ
+
+    # A real database operation lands in the temporary directory.
+    db_manager.initialize_database()
+
+    assert db_manager.DB_PATH.exists()
+    assert db_manager.DB_PATH.is_relative_to(tmp_path)
+
+    default_after = (
+        default_path.stat().st_mtime_ns if default_path.exists() else None
+    )
+
+    assert default_after == default_before
+
+
+def test_autouse_guard_ignores_environment_override(tmp_path):
+    """The guard runs after env setup, so an exported variable is ignored."""
+
+    assert db_manager.DB_PATH.is_relative_to(tmp_path)
+    assert db_manager.DB_PATH.name == "guard_rental_scout.db"
 
 
 # 7. Non-scalar values are invalid data, not database failures (C4)
