@@ -93,3 +93,4 @@ def mark_listings_notified(scored_listings):
 
     finally:
         connection.close()
+
