@@ -37,6 +37,15 @@ FURNISHED_TRUE = {"evet", "esyali", "furnished", "yes", "true"}
 FURNISHED_FALSE = {"hayir", "esyasiz", "unfurnished", "no", "false"}
 
 
+def is_scalar(value):
+    """Return True for text and numbers (booleans excluded)."""
+
+    return (
+        isinstance(value, (str, int, float))
+        and not isinstance(value, bool)
+    )
+
+
 def get_value(data, *keys):
     """
     Find the first available value from alternative field names.
@@ -195,6 +204,22 @@ def normalize_listing(raw_data, source):
             f"Missing required fields: {missing_fields}"
         )
 
+    # Lists, dicts and booleans are not valid values for these fields.
+    # Rejecting them here reports the record as invalid data instead of
+    # a database error (or storing text such as "{'x': 1}").
+    invalid_types = [
+        f"{field} ({type(value).__name__})"
+        for field, value in required_fields.items()
+        if not is_scalar(value)
+    ]
+
+    if invalid_types:
+        raise ValueError(
+            f"Invalid field types: {invalid_types}"
+        )
+
+    neighborhood = get_value(raw_data, "neighborhood", "mahalle")
+
     return Listing(
         source=source,
         source_listing_id=str(listing_id),
@@ -206,7 +231,9 @@ def normalize_listing(raw_data, source):
             get_value(raw_data, "furnished", "esyali")
         ),
         listing_url=str(listing_url),
-        neighborhood=get_value(raw_data, "neighborhood", "mahalle"),
+        neighborhood=(
+            str(neighborhood) if is_scalar(neighborhood) else None
+        ),
         building_age=parse_optional_int(
             get_value(raw_data, "building_age", "bina_yasi")
         ),

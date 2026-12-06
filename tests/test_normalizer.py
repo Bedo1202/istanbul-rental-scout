@@ -367,3 +367,55 @@ def test_uppercase_turkish_listing_is_match_with_full_location(json_record):
     assert listing["furnished"] is True
     assert evaluate_listing(listing, profile)["status"] == "MATCH"
     assert score_listing(listing, profile)["breakdown"]["location"] == 100
+
+
+# 7. Non-scalar field values (C4 regression)
+#
+# Before the fix, a list/dict title or district was stored as text such
+# as "{'x': 1}", and a list neighborhood reached SQLite and was reported
+# as a database failure (ProgrammingError) instead of invalid data.
+
+@pytest.mark.parametrize("field, value", [
+    ("baslik", {"x": 1}),
+    ("ilce", ["Kadikoy"]),
+    ("ilan_no", ["A1"]),
+    ("oda_sayisi", {"rooms": "2+1"}),
+    ("url", ["https://example.com"]),
+    ("ilce", True)
+])
+def test_non_scalar_required_field_is_rejected(json_record, field, value):
+
+    json_record[field] = value
+
+    with pytest.raises(ValueError, match="Invalid field types"):
+        normalize_listing(json_record, "json_import")
+
+
+def test_invalid_type_message_does_not_expose_value(json_record):
+
+    json_record["baslik"] = {"secret": "PRIVATE_VALUE"}
+
+    with pytest.raises(ValueError) as error:
+        normalize_listing(json_record, "json_import")
+
+    assert "PRIVATE_VALUE" not in str(error.value)
+    assert "title (dict)" in str(error.value)
+
+
+@pytest.mark.parametrize("value", [["Moda"], {"name": "Moda"}, True])
+def test_non_scalar_neighborhood_becomes_none(json_record, value):
+
+    json_record["mahalle"] = value
+
+    listing = normalize_listing(json_record, "json_import")
+
+    assert listing.neighborhood is None
+
+
+def test_numeric_neighborhood_is_stored_as_text(json_record):
+
+    json_record["mahalle"] = 5
+
+    listing = normalize_listing(json_record, "json_import")
+
+    assert listing.neighborhood == "5"

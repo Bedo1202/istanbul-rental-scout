@@ -372,3 +372,32 @@ def test_autouse_guard_redirects_database(isolate_database):
 
     assert db_manager.DB_PATH == isolate_database
     assert "guard_rental_scout.db" in str(db_manager.DB_PATH)
+
+
+# 7. Non-scalar values are invalid data, not database failures (C4)
+
+def test_non_scalar_values_are_reported_as_invalid(test_database):
+
+    bad_title = make_record("T1")
+    bad_title["baslik"] = {"x": 1}
+
+    list_neighborhood = make_record("N1")
+    list_neighborhood["mahalle"] = ["Moda"]
+
+    result = ingest_records(
+        [bad_title, list_neighborhood, make_record("OK1")],
+        "json_import"
+    )
+
+    assert result["counts"]["invalid"] == 1
+    assert result["counts"]["failed"] == 0
+    assert result["counts"]["inserted"] == 2
+    assert result["errors"][0]["stage"] == "normalize"
+    assert result["errors"][0]["record_id"] == "T1"
+
+    saved = {
+        row["source_listing_id"]: row
+        for row in db_manager.get_all_listings()
+    }
+
+    assert saved["N1"]["neighborhood"] is None
