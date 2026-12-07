@@ -41,7 +41,7 @@ def smtp_env(monkeypatch):
     FakeSMTP.sent = []
 
     # Never read the real .env in tests.
-    monkeypatch.setattr(email_notifier, "load_dotenv", lambda: None)
+    monkeypatch.setattr(email_notifier, "load_dotenv", lambda path=None: None)
 
     for key, value in {
         "SMTP_HOST": "smtp.test",
@@ -211,3 +211,12 @@ def test_default_run_sends_no_email(env):
     assert main.main() == 0
 
     assert env["calls"] == []
+
+
+def test_env_file_is_the_project_env_not_the_working_directory():
+
+    from pathlib import Path
+
+    project_root = Path(main.__file__).resolve().parents[1]
+
+    assert email_notifier.ENV_FILE == project_root / ".env"

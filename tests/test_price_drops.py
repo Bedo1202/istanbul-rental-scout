@@ -308,3 +308,18 @@ def test_watch_margin(price, plain, watched):
     assert is_candidate(
         listing, PROFILE, margin=emlakjet.WATCH_MARGIN
     ) is watched
+
+
+def test_drop_into_budget_is_not_reported_twice(env):
+    """
+    A watched listing that drops into the budget is reported once, as a
+    new listing with the drop noted, and not again as a PRICE DROP.
+    """
+
+    save("1", 44000)
+    run_and_read(env)
+
+    save("1", 39000)
+    assert "(was 44000 TL" in run_and_read(env)
+
+    assert run_and_read(env) is None

@@ -2,8 +2,13 @@
 import os
 import smtplib
 from email.message import EmailMessage
+from pathlib import Path
 
 from dotenv import load_dotenv
+
+
+# The project's .env, wherever the program is started from.
+ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 
 def send_email(subject, body, html_body=None):
@@ -16,7 +21,7 @@ def send_email(subject, body, html_body=None):
     ValueError if the configuration is missing.
     """
 
-    load_dotenv()
+    load_dotenv(ENV_FILE)
 
     host = os.getenv("SMTP_HOST")
     port = int(os.getenv("SMTP_PORT", "587"))

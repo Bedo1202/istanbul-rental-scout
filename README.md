@@ -41,7 +41,7 @@ folder named after the website:
 
 ```
 data/imports/
-  sahibinden/
+  emlakjet/
     2026-12-07.csv
   hepsiemlak/
     export.json

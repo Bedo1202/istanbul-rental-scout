@@ -280,9 +280,15 @@ def scrape(
             found += len(listings)
 
             for item in listings:
+                if item["ilan_no"] in seen:
+                    continue
+
+                # Stored listings always get their current price, even
+                # outside the watch range, so price history stays
+                # complete (a rise and a later fall are both recorded).
                 if (
-                    item["ilan_no"] not in seen
-                    and is_candidate(item, profile, margin=WATCH_MARGIN)
+                    item["ilan_no"] in known_ids
+                    or is_candidate(item, profile, margin=WATCH_MARGIN)
                 ):
                     seen.add(item["ilan_no"])
                     candidates.append(item)

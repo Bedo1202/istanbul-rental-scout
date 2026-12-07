@@ -68,7 +68,7 @@ def discover_import_sources(imports_dir):
                 warnings.append(
                     f"{entry.name}: skipped, files must be inside a "
                     f"folder named after the website "
-                    f"(e.g. imports/sahibinden/{entry.name})."
+                    f"(e.g. imports/emlakjet/{entry.name})."
                 )
             continue
 

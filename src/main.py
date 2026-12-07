@@ -185,7 +185,7 @@ def run_ingestion_stage(sources, warnings=()):
             "No files to import. Ingestion skipped; "
             "continuing with existing database listings.\n"
             "To import listings, put exported .json or .csv files in "
-            "data/imports/<website>/ (for example data/imports/sahibinden/).\n"
+            "data/imports/<website>/ (for example data/imports/emlakjet/).\n"
             "To try the application with sample data, run with "
             "--use-sample-data and RENTAL_SCOUT_DB_PATH set to a "
             "separate database."
@@ -448,7 +448,13 @@ def process_notifications(
         # Only after the files exist (and the email was sent): a failure
         # above leaves everything to be reported again next run.
         mark_listings_notified(new_listings + new_check_listings)
-        mark_price_drops_reported(price_drops)
+
+        # A new listing that already shows a drop ("was 44000 TL") must
+        # not be reported again as a PRICE DROP on the next run.
+        mark_price_drops_reported(price_drops + [
+            item for item in new_listings + new_check_listings
+            if item.get("previous_price") is not None
+        ])
 
         if send:
             print("Email sent.")

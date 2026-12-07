@@ -33,6 +33,10 @@ MAX_OPTIONAL_INT = 10_000
 
 # Furnished keywords in normalize_text form (lowercase ASCII,
 # Turkish characters folded: "eşyalı" -> "esyali", "hayır" -> "hayir").
+# Alternative field names that may contain the listing identifier.
+# Also used by pipeline.ingestion for error reports.
+LISTING_ID_FIELDS = ("source_listing_id", "listing_id", "id", "ilan_no")
+
 FURNISHED_TRUE = {"evet", "esyali", "furnished", "yes", "true"}
 FURNISHED_FALSE = {"hayir", "esyasiz", "unfurnished", "no", "false"}
 
@@ -190,9 +194,7 @@ def parse_furnished(value):
 def normalize_listing(raw_data, source):
     """Convert raw listing data into the standard Listing model."""
 
-    listing_id = get_value(
-        raw_data, "source_listing_id", "listing_id", "id", "ilan_no"
-    )
+    listing_id = get_value(raw_data, *LISTING_ID_FIELDS)
 
     title = get_value(raw_data, "title", "baslik")
     price = get_value(raw_data, "price", "fiyat")

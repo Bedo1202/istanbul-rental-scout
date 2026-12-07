@@ -617,3 +617,23 @@ def test_second_scrape_skips_known_listing_pages_and_keeps_details(
 
     # Price updated, details from the first visit kept.
     assert tuple(row) == (32000, 1, 5)
+
+
+def test_known_listing_price_is_tracked_even_outside_watch_range():
+    """
+    A stored listing whose price rose above the watch range still gets
+    its new price recorded, so price history stays complete.
+    """
+
+    site = site_with_listings()
+    site.pages[search_url("Pendik", "2+1")] = (200, search_page(
+        ld_listing("2001", 52000)
+    ))
+
+    result = emlakjet.scrape(
+        PROFILE, fetcher_for(site), known_ids={"2001"}, log=lambda s: None
+    )
+
+    assert {r["ilan_no"]: r["fiyat"] for r in result["records"]}.get(
+        "2001"
+    ) == 52000

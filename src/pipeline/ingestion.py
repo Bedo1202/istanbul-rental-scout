@@ -19,12 +19,11 @@ from pathlib import Path
 
 from collectors.base_collector import BaseCollector
 from database import db_manager
-from processing.normalizer import normalize_listing
+from processing.normalizer import LISTING_ID_FIELDS, normalize_listing
 
 
-# Alternative field names that may contain the listing identifier.
-# Kept in line with normalizer.normalize_listing.
-ID_FIELDS = ("source_listing_id", "listing_id", "id", "ilan_no")
+# Same field names as the normalizer uses (single definition there).
+ID_FIELDS = LISTING_ID_FIELDS
 
 SAVE_RESULTS = ("inserted", "price_updated", "unchanged")
 
