@@ -1,0 +1,107 @@
+"""
+Scrape listings into the import inbox.
+
+    python src/scrape.py emlakjet
+
+Writes data/imports/emlakjet/emlakjet-<timestamp>.json; the next
+`python src/main.py` run imports it. Nothing is written to the database
+here.
+"""
+
+import argparse
+import json
+import os
+import sys
+from datetime import datetime
+from pathlib import Path
+
+import main
+from scrapers import emlakjet
+from scrapers.polite_fetcher import MIN_DELAY, PoliteFetcher
+
+
+SCRAPERS = {
+    "emlakjet": emlakjet
+}
+
+
+def parse_args(argv):
+
+    parser = argparse.ArgumentParser(
+        description="Scrape rental listings into data/imports/."
+    )
+    parser.add_argument("site", choices=sorted(SCRAPERS))
+    parser.add_argument(
+        "--max-details",
+        type=int,
+        default=20,
+        help="Maximum listing pages opened per run (default 20)."
+    )
+    parser.add_argument(
+        "--delay",
+        type=float,
+        default=8.0,
+        help=f"Seconds between requests (default 8, minimum {MIN_DELAY:g})."
+    )
+
+    return parser.parse_args(argv)
+
+
+def write_records(records, site, now=None):
+    """Write records atomically into the site's inbox folder."""
+
+    folder = Path(main.IMPORTS_DIR) / site
+    folder.mkdir(parents=True, exist_ok=True)
+
+    stamp = (now or datetime.now()).strftime("%Y%m%d-%H%M%S")
+    target = folder / f"{site}-{stamp}.json"
+
+    # The inbox only reads *.json, so a half-written file is never imported.
+    partial = target.with_name(target.name + ".part")
+    partial.write_text(
+        json.dumps(records, ensure_ascii=False, indent=2),
+        encoding="utf-8"
+    )
+    os.replace(partial, target)
+
+    return target
+
+
+def run(argv=None, fetcher=None):
+
+    main.configure_console()
+    args = parse_args([] if argv is None else argv)
+    module = SCRAPERS[args.site]
+
+    profile = main.load_search_profile()
+
+    if fetcher is None:
+        fetcher = PoliteFetcher(module.BASE_URL, delay=args.delay)
+
+    print(f"Scraping {args.site} (one request every {fetcher.delay:g}s)...")
+
+    result = module.scrape(
+        profile,
+        fetcher,
+        max_details=max(args.max_details, 0),
+        log=lambda line: print(main.safe_text(line))
+    )
+
+    records = result["records"]
+
+    if result["stopped"]:
+        print(f"\nSTOPPED: {main.safe_text(result['stopped'])}")
+
+    print(f"Requests: {fetcher.request_count} | Listings saved: {len(records)}")
+
+    if records:
+        target = write_records(records, module.SOURCE)
+        print(f"Written: {target}")
+        print("Run `python src/main.py` to import and evaluate them.")
+
+    # Exit code 1 tells a scheduler that the site stopped us.
+    return 1 if result["stopped"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(run(sys.argv[1:]))

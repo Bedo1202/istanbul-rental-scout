@@ -2,6 +2,7 @@
 import pytest
 
 import main
+from scrapers import polite_fetcher
 from database import db_manager
 
 
@@ -23,5 +24,11 @@ def isolate_database(tmp_path, monkeypatch):
 
     # Never read or move the user's real import files.
     monkeypatch.setattr(main, "IMPORTS_DIR", tmp_path / "guard_imports")
+
+    # Never send a request to a real website.
+    def no_network(url, user_agent, timeout=20):
+        raise AssertionError(f"Tests must not access the network: {url}")
+
+    monkeypatch.setattr(polite_fetcher, "urllib_transport", no_network)
 
     return guard_path

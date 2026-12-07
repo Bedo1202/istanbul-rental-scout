@@ -1,0 +1,472 @@
+import json
+import smtplib
+
+import pytest
+
+import main
+import scrape
+from database import db_manager
+from scrapers import emlakjet, polite_fetcher
+from scrapers.emlakjet import (
+    is_candidate,
+    parse_detail_page,
+    parse_search_page,
+    search_url
+)
+from scrapers.polite_fetcher import (
+    MIN_DELAY,
+    PageNotFound,
+    PoliteFetcher,
+    ScrapeStopped
+)
+
+
+BASE = "https://www.emlakjet.com"
+
+ROBOTS = "User-Agent: *\nAllow: /\nDisallow: /listings/*\n"
+
+PROFILE = {
+    "rooms": "2+1",
+    "furnished": True,
+    "budget": {"min": 20000, "max": 40000, "currency": "TRY"},
+    "locations": ["Kadikoy", "Pendik", "Uskudar"],
+    "furnished_required": False,
+    "transport": {"maximum_walking_minutes": 15},
+    "scoring": {"price": 35, "location": 30, "transport": 20,
+                "building": 10, "listing_quality": 5, "furnished": 15}
+}
+
+
+# ---------------------------------------------------------------------------
+# Synthetic pages with the same structure as the real site
+# ---------------------------------------------------------------------------
+
+def ld_listing(listing_id, price, rooms="2+1",
+               location="Kurtköy Mahallesi, Pendik", currency="TRY"):
+    url = f"{BASE}/ilan/kiralik-daire-{listing_id}"
+    return {
+        "@type": "RealEstateListing",
+        "name": f"Daire {listing_id}",
+        "url": url,
+        "offers": {"@type": "Offer", "url": url, "price": price,
+                   "priceCurrency": currency},
+        "additionalProperty": [
+            {"@type": "PropertyValue", "name": "İlan Tipi",
+             "value": "Kiralık Daire"},
+            {"@type": "PropertyValue", "name": "Konum", "value": location},
+            {"@type": "PropertyValue", "name": "Oda Sayısı", "value": rooms}
+        ]
+    }
+
+
+def search_page(*listings):
+    graph = {"@context": "https://schema.org",
+             "@graph": [{"@type": "ItemList",
+                         "itemListElement": list(listings)}]}
+    return (
+        "<html><head>"
+        '<script type="application/ld+json">{"@type":"Organization"}</script>'
+        f'<script type="application/ld+json">{json.dumps(graph)}</script>'
+        "</head><body>...</body></html>"
+    )
+
+
+def detail_page(furnished="Eşyalı", age="5-10"):
+    rows = [("İlan Numarası", "1"), ("Oda Sayısı", "2+1")]
+    if age is not None:
+        rows.append(("Bina Yaşı", f'<span class="i"></span>{age}'))
+    if furnished is not None:
+        rows.append(("Eşya Durumu", furnished))
+    body = "".join(
+        f'<div class="row"><dt class="x">{label}</dt>'
+        f'<dd class="y">{value}</dd></div>'
+        for label, value in rows
+    )
+    return f"<html><body><dl>{body}</dl></body></html>"
+
+
+class FakeSite:
+    """Transport that serves pages from a dict and records requests."""
+
+    def __init__(self, pages, robots=ROBOTS):
+        self.pages = {f"{BASE}/robots.txt": (200, robots), **pages}
+        self.requests = []
+
+    def __call__(self, url, user_agent, timeout=20):
+        self.requests.append(url)
+        return self.pages.get(url, (404, ""))
+
+
+def fetcher_for(site, sleeps=None):
+    return PoliteFetcher(
+        BASE,
+        delay=0,
+        transport=site,
+        sleep=(sleeps.append if sleeps is not None else lambda s: None)
+    )
+
+
+# ---------------------------------------------------------------------------
+# PoliteFetcher
+# ---------------------------------------------------------------------------
+
+def test_fetcher_reads_robots_first_and_waits_before_every_request():
+
+    site = FakeSite({f"{BASE}/a/": (200, "ok")})
+    sleeps = []
+    fetcher = fetcher_for(site, sleeps)
+
+    assert fetcher.fetch(f"{BASE}/a/") == "ok"
+    assert fetcher.fetch(f"{BASE}/a/") == "ok"
+
+    assert site.requests == [f"{BASE}/robots.txt", f"{BASE}/a/", f"{BASE}/a/"]
+    assert sleeps == [MIN_DELAY] * 3
+    assert fetcher.request_count == 3
+
+
+def test_fetcher_never_waits_less_than_minimum():
+
+    assert PoliteFetcher(BASE, delay=0.1).delay == MIN_DELAY
+    assert PoliteFetcher(BASE, delay=12).delay == 12
+
+
+def test_disallowed_url_is_never_requested():
+
+    site = FakeSite({})
+    fetcher = fetcher_for(site)
+
+    with pytest.raises(ScrapeStopped, match="robots.txt disallows"):
+        fetcher.fetch(f"{BASE}/listings/123")
+
+    assert site.requests == [f"{BASE}/robots.txt"]
+
+
+def test_unreadable_robots_stops_everything():
+
+    site = FakeSite({})
+    site.pages[f"{BASE}/robots.txt"] = (403, "")
+    fetcher = fetcher_for(site)
+
+    with pytest.raises(ScrapeStopped, match="robots.txt could not be read"):
+        fetcher.fetch(f"{BASE}/a/")
+
+    assert site.requests == [f"{BASE}/robots.txt"]
+
+
+@pytest.mark.parametrize("status", [403, 429, 503])
+def test_blocking_status_stops(status):
+
+    fetcher = fetcher_for(FakeSite({f"{BASE}/a/": (status, "")}))
+
+    with pytest.raises(ScrapeStopped, match=rf"refused the request \(HTTP {status}\)"):
+        fetcher.fetch(f"{BASE}/a/")
+
+
+@pytest.mark.parametrize("body", [
+    "<div class='g-recaptcha'>",
+    "<script src='/cdn-cgi/challenge-platform/x.js'>"
+])
+def test_challenge_page_stops(body):
+
+    fetcher = fetcher_for(FakeSite({f"{BASE}/a/": (200, body)}))
+
+    with pytest.raises(ScrapeStopped, match="challenge"):
+        fetcher.fetch(f"{BASE}/a/")
+
+
+def test_missing_page_is_skippable():
+
+    fetcher = fetcher_for(FakeSite({}))
+
+    with pytest.raises(PageNotFound):
+        fetcher.fetch(f"{BASE}/ilan/gone-1")
+
+
+def test_fetcher_refuses_other_websites():
+
+    site = FakeSite({})
+    fetcher = fetcher_for(site)
+
+    with pytest.raises(ScrapeStopped, match="Refusing"):
+        fetcher.fetch("https://www.example.com/")
+
+    assert site.requests == []
+
+
+def test_network_error_stops():
+
+    def broken(url, user_agent, timeout=20):
+        raise TimeoutError("timed out")
+
+    fetcher = PoliteFetcher(BASE, transport=broken, sleep=lambda s: None)
+
+    with pytest.raises(ScrapeStopped, match="TimeoutError"):
+        fetcher.fetch(f"{BASE}/a/")
+
+
+def test_tests_cannot_reach_the_real_network():
+
+    fetcher = PoliteFetcher(BASE, sleep=lambda s: None)
+
+    with pytest.raises(AssertionError, match="must not access the network"):
+        fetcher.fetch(f"{BASE}/a/")
+
+
+# ---------------------------------------------------------------------------
+# Parsing
+# ---------------------------------------------------------------------------
+
+def test_search_url_uses_ascii_district_slug():
+
+    assert search_url("Üsküdar") == f"{BASE}/kiralik-daire/istanbul-uskudar/"
+    assert search_url("Kadikoy") == f"{BASE}/kiralik-daire/istanbul-kadikoy/"
+
+
+def test_parse_search_page_extracts_listing_fields():
+
+    html = search_page(ld_listing("2001", 33250))
+
+    assert parse_search_page(html) == [{
+        "ilan_no": "2001",
+        "baslik": "Daire 2001",
+        "fiyat": 33250,
+        "ilce": "Pendik",
+        "mahalle": "Kurtköy",
+        "oda_sayisi": "2+1",
+        "url": f"{BASE}/ilan/kiralik-daire-2001"
+    }]
+
+
+def test_parse_search_page_skips_duplicates_foreign_currency_and_junk():
+
+    html = search_page(
+        ld_listing("2001", 33250),
+        ld_listing("2001", 33250),
+        ld_listing("2002", 900, currency="USD"),
+        {"@type": "RealEstateListing", "url": f"{BASE}/no-id-here"}
+    ) + '<script type="application/ld+json">{broken</script>'
+
+    assert [item["ilan_no"] for item in parse_search_page(html)] == ["2001"]
+
+
+def test_parse_search_page_without_location():
+
+    listing = ld_listing("2001", 33250, location="")
+    [item] = parse_search_page(search_page(listing))
+
+    assert item["ilce"] is None
+    assert item["mahalle"] is None
+
+
+def test_parse_search_page_with_no_data():
+
+    assert parse_search_page("<html>nothing</html>") == []
+
+
+@pytest.mark.parametrize("age, expected", [
+    ("31 Ve Üzeri", 31),
+    ("5-10", 5),
+    ("0 (Yeni)", 0),
+    ("Bilinmiyor", None),
+    (None, None),
+])
+def test_parse_detail_page_building_age(age, expected):
+
+    assert parse_detail_page(detail_page(age=age))["bina_yasi"] == expected
+
+
+def test_parse_detail_page_furnished():
+
+    assert parse_detail_page(detail_page("Eşyalı"))["esyali"] == "Eşyalı"
+    assert parse_detail_page(detail_page(None))["esyali"] is None
+
+
+@pytest.mark.parametrize("changes, expected", [
+    ({}, True),
+    ({"fiyat": 40000}, True),
+    ({"fiyat": 40001}, False),
+    ({"fiyat": 19999}, False),
+    ({"fiyat": None}, False),
+    ({"fiyat": True}, False),
+    ({"oda_sayisi": "2 + 1"}, True),
+    ({"oda_sayisi": "3+1"}, False),
+    ({"ilce": "Üsküdar"}, True),
+    ({"ilce": "Beşiktaş"}, False),
+    ({"ilce": None}, False),
+])
+def test_is_candidate(changes, expected):
+
+    listing = {"fiyat": 33000, "oda_sayisi": "2+1", "ilce": "Pendik"}
+    listing.update(changes)
+
+    assert is_candidate(listing, PROFILE) is expected
+
+
+# ---------------------------------------------------------------------------
+# scrape()
+# ---------------------------------------------------------------------------
+
+def site_with_listings():
+    return FakeSite({
+        search_url("Kadikoy"): (200, search_page(
+            ld_listing("1001", 80000, location="Moda Mahallesi, Kadıköy")
+        )),
+        search_url("Pendik"): (200, search_page(
+            ld_listing("2001", 33250),
+            ld_listing("2002", 30000, rooms="3+1"),
+            ld_listing("2003", 38000)
+        )),
+        search_url("Uskudar"): (200, search_page(
+            ld_listing("3001", 39000, location="Burhaniye Mahallesi, Üsküdar")
+        )),
+        f"{BASE}/ilan/kiralik-daire-2001": (200, detail_page("Eşyalı", "5-10")),
+        f"{BASE}/ilan/kiralik-daire-2003": (200, detail_page("Eşyasız", "0")),
+        f"{BASE}/ilan/kiralik-daire-3001": (200, detail_page("Eşyalı", "31 Ve Üzeri")),
+    })
+
+
+def test_scrape_opens_listing_pages_only_for_candidates():
+
+    site = site_with_listings()
+
+    result = emlakjet.scrape(PROFILE, fetcher_for(site), log=lambda s: None)
+
+    assert result["stopped"] is None
+    assert [r["ilan_no"] for r in result["records"]] == ["2001", "2003", "3001"]
+    assert result["records"][0]["esyali"] == "Eşyalı"
+    assert result["records"][0]["bina_yasi"] == 5
+
+    opened = [u for u in site.requests if "/ilan/" in u]
+    assert opened == [
+        f"{BASE}/ilan/kiralik-daire-2001",
+        f"{BASE}/ilan/kiralik-daire-2003",
+        f"{BASE}/ilan/kiralik-daire-3001"
+    ]
+
+
+def test_scrape_respects_detail_limit():
+
+    site = site_with_listings()
+
+    result = emlakjet.scrape(
+        PROFILE, fetcher_for(site), max_details=1, log=lambda s: None
+    )
+
+    assert len([u for u in site.requests if "/ilan/" in u]) == 1
+    # Listings over the limit are still saved, without details.
+    assert [r["ilan_no"] for r in result["records"]] == ["2001", "2003", "3001"]
+    assert "esyali" not in result["records"][1]
+
+
+def test_scrape_stops_on_block_and_keeps_collected_records():
+
+    site = site_with_listings()
+    site.pages[f"{BASE}/ilan/kiralik-daire-2003"] = (429, "")
+
+    result = emlakjet.scrape(PROFILE, fetcher_for(site), log=lambda s: None)
+
+    assert "HTTP 429" in result["stopped"]
+    assert [u for u in site.requests if "/ilan/" in u][-1].endswith("2003")
+    assert [r["ilan_no"] for r in result["records"]] == ["2001", "2003", "3001"]
+    assert result["records"][0]["esyali"] == "Eşyalı"
+
+
+def test_scrape_stops_on_blocked_search_page():
+
+    site = site_with_listings()
+    site.pages[search_url("Pendik")] = (403, "")
+
+    result = emlakjet.scrape(PROFILE, fetcher_for(site), log=lambda s: None)
+
+    assert "HTTP 403" in result["stopped"]
+    assert search_url("Uskudar") not in site.requests
+    assert not any("/ilan/" in u for u in site.requests)
+
+
+def test_scrape_skips_removed_listing():
+
+    site = site_with_listings()
+    del site.pages[f"{BASE}/ilan/kiralik-daire-2003"]
+
+    result = emlakjet.scrape(PROFILE, fetcher_for(site), log=lambda s: None)
+
+    assert result["stopped"] is None
+    assert [r["ilan_no"] for r in result["records"]] == ["2001", "3001"]
+
+
+# ---------------------------------------------------------------------------
+# scrape.py -> inbox -> main.py
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def scrape_env(tmp_path, monkeypatch):
+
+    monkeypatch.setattr(db_manager, "DB_PATH", tmp_path / "scrape_test.db")
+    monkeypatch.setattr(main, "IMPORTS_DIR", tmp_path / "imports")
+    monkeypatch.setattr(main, "DATA_SOURCES", [])
+    monkeypatch.setattr(main, "load_search_profile", lambda: dict(PROFILE))
+
+    def forbidden(*args, **kwargs):
+        raise AssertionError("Email sending must not happen in dry run.")
+
+    monkeypatch.setattr(main, "send_email", forbidden)
+    monkeypatch.setattr(smtplib, "SMTP", forbidden)
+
+    return tmp_path / "imports"
+
+
+def test_scraped_listings_are_imported_by_main(scrape_env, capsys):
+
+    exit_code = scrape.run(
+        ["emlakjet"], fetcher=fetcher_for(site_with_listings())
+    )
+
+    assert exit_code == 0
+    [written] = list((scrape_env / "emlakjet").glob("*.json"))
+    assert not list((scrape_env / "emlakjet").glob("*.part"))
+
+    assert main.main() == 0
+
+    assert not written.exists()
+
+    connection = db_manager.get_connection()
+    try:
+        rows = [tuple(r) for r in connection.execute(
+            "SELECT source, source_listing_id, price, district, "
+            "neighborhood, furnished, building_age "
+            "FROM listings ORDER BY source_listing_id"
+        ).fetchall()]
+    finally:
+        connection.close()
+
+    assert rows == [
+        ("emlakjet", "2001", 33250, "Pendik", "Kurtköy", 1, 5),
+        ("emlakjet", "2003", 38000, "Pendik", "Kurtköy", 0, 0),
+        ("emlakjet", "3001", 39000, "Üsküdar", "Burhaniye", 1, 31),
+    ]
+
+
+def test_scrape_reports_stop_with_exit_code_1(scrape_env, capsys):
+
+    site = site_with_listings()
+    site.pages[search_url("Kadikoy")] = (429, "")
+
+    exit_code = scrape.run(["emlakjet"], fetcher=fetcher_for(site))
+
+    output = capsys.readouterr().out
+
+    assert exit_code == 1
+    assert "STOPPED" in output
+    assert not (scrape_env / "emlakjet").exists()
+
+
+def test_scrape_cli_rejects_unknown_site():
+
+    with pytest.raises(SystemExit):
+        scrape.parse_args(["sahibinden"])
+
+
+def test_polite_fetcher_module_is_guarded():
+
+    with pytest.raises(AssertionError):
+        polite_fetcher.urllib_transport(f"{BASE}/", "ua")
