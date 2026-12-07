@@ -6,7 +6,7 @@
 # 3. yeni rapor varsa Windows bildirimi gösterir; tıklayınca rapor açılır
 #
 # Çıktıların hepsi data\logs\run-YYYY-MM-DD.log dosyasına yazılır.
-# E-posta gönderilmez.
+# Yeni rapor e-posta ile de gönderilir (.env içindeki SMTP ayarları).
 
 $ErrorActionPreference = 'Continue'
 
@@ -82,8 +82,10 @@ if (-not (Test-Path $python)) {
 $scrapeCode = Invoke-Python 'src\scrape.py emlakjet'
 Write-RunLog "scrape.py çıkış kodu: $scrapeCode"
 
-# 2. İçeri alma, değerlendirme, rapor dosyası
-$mainCode = Invoke-Python 'src\main.py --write-report'
+# 2. İçeri alma, değerlendirme, rapor dosyası ve e-posta
+#    Çıkış kodu 3: rapor yazıldı ama e-posta gönderilemedi
+#    (ilanlar yarın tekrar denenir).
+$mainCode = Invoke-Python 'src\main.py --write-report --send-email'
 Write-RunLog "main.py çıkış kodu: $mainCode"
 
 # 3. Bildirim
@@ -92,10 +94,14 @@ $newReport = Get-ChildItem -Path $reportDir -Filter 'rapor-*.txt' -ErrorAction S
     Sort-Object LastWriteTime |
     Select-Object -Last 1
 
-if ($mainCode -ne 0) {
+if ($mainCode -eq 3) {
+    Show-Toast 'Rental Scout: e-posta gönderilemedi' 'Rapor dosyaya yazıldı; e-posta yarın tekrar denenecek. Günlüğe bakın.' $log
+}
+elseif ($mainCode -ne 0) {
     Show-Toast 'Rental Scout: hata' 'Değerlendirme başarısız oldu. Günlüğe bakın.' $log
 }
-elseif ($newReport) {
+
+if (($mainCode -eq 0 -or $mainCode -eq 3) -and $newReport) {
     $summary = Get-Content -Path $newReport.FullName -Encoding UTF8 -TotalCount 1
 
     # The HTML version has clickable links; fall back to the text file.

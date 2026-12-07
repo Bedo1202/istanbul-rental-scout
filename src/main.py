@@ -138,7 +138,17 @@ def parse_args(argv):
         help=(
             "Write new listings to a report file in data/reports/ and "
             "mark them as reported, so they are not reported again. "
-            "Used by the scheduled daily run. No email is sent."
+            "Used by the scheduled daily run."
+        )
+    )
+
+    parser.add_argument(
+        "--send-email",
+        action="store_true",
+        help=(
+            "With --write-report: also email the report (SMTP settings "
+            "in .env). Listings are marked as reported only after the "
+            "email was sent; on failure they are retried next run."
         )
     )
 
@@ -354,9 +364,41 @@ def write_report_file(report, html_report=None, now=None):
     return target
 
 
+# Exit code of main() when the report file was written but the email
+# could not be sent (the scheduled runner shows a warning).
+EXIT_EMAIL_FAILED = 3
+
+
+def email_report(summary, text_report, html_report):
+    """Send the report by email. Returns True if it was sent."""
+
+    try:
+        sent = send_email(
+            f"Istanbul Rental Scout: {summary}",
+            text_report,
+            html_report
+        )
+
+    except ValueError as error:
+        # Missing settings in .env; the message names no secret values.
+        print(f"Email not sent: {error}")
+        return False
+
+    if not sent:
+        print("Email not sent: delivery failed.")
+
+    return bool(sent)
+
+
 def process_notifications(
-    scored_listings, check_listings=(), write_report=False
+    scored_listings, check_listings=(), write_report=False,
+    send=False
 ):
+    """
+    Report new listings and price drops.
+
+    Returns "nothing", "dry_run", "written", "emailed" or "email_failed".
+    """
 
     print("\nNOTIFICATION SYSTEM")
     print("===================")
@@ -384,25 +426,35 @@ def process_notifications(
 
     if not new_listings and not new_check_listings and not price_drops:
         print("No new listings to notify.")
-        return
+        return "nothing"
 
     report = generate_report(new_listings, new_check_listings, price_drops)
 
     if write_report:
         summary = summary_line(new_listings, new_check_listings, price_drops)
-        path = write_report_file(
-            f"{summary}\n\n{report}",
-            generate_html_report(new_listings, new_check_listings, price_drops)
+        html_report = generate_html_report(
+            new_listings, new_check_listings, price_drops
         )
-
-        # Only after the files exist: a failed write raises above and
-        # everything is reported again next run.
-        mark_listings_notified(new_listings + new_check_listings)
-        mark_price_drops_reported(price_drops)
+        path = write_report_file(f"{summary}\n\n{report}", html_report)
 
         print(f"Report written: {path}")
         print(f"REPORT_SUMMARY: {summary}")
-        return path
+
+        if send and not email_report(summary, report, html_report):
+            # Not marked: reported (and emailed) again next run.
+            print("EMAIL_FAILED: listings will be retried next run.")
+            return "email_failed"
+
+        # Only after the files exist (and the email was sent): a failure
+        # above leaves everything to be reported again next run.
+        mark_listings_notified(new_listings + new_check_listings)
+        mark_price_drops_reported(price_drops)
+
+        if send:
+            print("Email sent.")
+            return "emailed"
+
+        return "written"
 
     # DRY RUN: Do not send emails during testing
     print("\nDRY RUN MODE")
@@ -413,6 +465,8 @@ def process_notifications(
     print(report)
 
     print("\nNotification integration test completed.")
+
+    return "dry_run"
 
 
 
@@ -431,6 +485,10 @@ def main(argv=None):
 
     print("ISTANBUL RENTAL SCOUT")
     print("=====================")
+
+    if args.send_email and not args.write_report:
+        print("\nERROR: --send-email requires --write-report.")
+        return 2
 
     if args.use_sample_data and args.write_report:
         print(
@@ -532,14 +590,17 @@ def main(argv=None):
         print("--------------------")
 
     # 6. Process email notifications
-    process_notifications(
-        scored_listings, check_listings, write_report=args.write_report
+    outcome = process_notifications(
+        scored_listings,
+        check_listings,
+        write_report=args.write_report,
+        send=args.send_email
     )
 
     print("\nSYSTEM COMPLETED")
     print("================")
 
-    return 0
+    return EXIT_EMAIL_FAILED if outcome == "email_failed" else 0
 
 
 if __name__ == "__main__":

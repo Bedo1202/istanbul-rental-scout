@@ -6,8 +6,15 @@ from email.message import EmailMessage
 from dotenv import load_dotenv
 
 
-def send_email(subject, body):
-    """Send a plain-text email using SMTP."""
+def send_email(subject, body, html_body=None):
+    """
+    Send an email using SMTP.
+
+    body is the plain-text version; html_body, if given, is added as an
+    HTML alternative (mail clients show it with clickable links).
+    Returns True on success, False on a delivery error. Raises
+    ValueError if the configuration is missing.
+    """
 
     load_dotenv()
 
@@ -29,6 +36,9 @@ def send_email(subject, body):
     message["From"] = sender
     message["To"] = recipient
     message.set_content(body)
+
+    if html_body is not None:
+        message.add_alternative(html_body, subtype="html")
 
     try:
         with smtplib.SMTP(host, port, timeout=20) as server:

@@ -171,16 +171,21 @@ Preferences live in `config/search_profile.json`:
 
 ## Notifications
 
-Email delivery is currently in **dry-run mode**: no email is sent. SMTP
-settings are described in `.env.example`; never commit a real `.env` file.
+SMTP settings are described in `.env.example`; never commit a real `.env`
+file. Email is only sent with `--send-email`.
 
-- `python src/main.py` prints the report and marks nothing as notified, so
-  the same listings appear on every run.
+- `python src/main.py` prints the report (dry run): no email, nothing is
+  marked as notified, so the same listings appear on every run.
 - `python src/main.py --write-report` writes new listings to
   `data/reports/rapor-<date-time>.txt` (first line: a short summary) and
   an `.html` version with clickable titles, and marks them as reported, so
   each listing is reported once. No file is written when there is nothing
   new.
+- `python src/main.py --write-report --send-email` also emails the report
+  (plain text plus HTML with clickable links). Listings are marked as
+  reported only after the email was sent; if sending fails, the report
+  file is still written, the exit code is 3 and the listings are retried
+  on the next run.
 
 Every listing in the report shows its link right below the title and its
 source and listing number (e.g. `emlakjet #20172041`).
@@ -200,9 +205,10 @@ powershell -ExecutionPolicy Bypass -File scripts\install_schedule.ps1 -Remove
 ```
 
 The task `IstanbulRentalScout` runs `scripts\run_daily.ps1`: scrape
-emlakjet, then `main.py --write-report`. When a new report is written, a
-Windows notification appears; clicking it opens the report. Problems
-(scraper stopped by the site, evaluation failed) also show a notification.
+emlakjet, then `main.py --write-report --send-email`. When a new report is
+written, it is emailed and a Windows notification appears; clicking it
+opens the report. Problems (scraper stopped by the site, email not sent,
+evaluation failed) also show a notification.
 Everything is logged to `data\logs\run-<date>.log` (kept 60 days).
 
 The task runs only while you are logged on, and catches up after the

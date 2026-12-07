@@ -1,6 +1,8 @@
 
 import pytest
 
+import smtplib
+
 import main
 from scrapers import polite_fetcher
 from database import db_manager
@@ -31,5 +33,11 @@ def isolate_database(tmp_path, monkeypatch):
         raise AssertionError(f"Tests must not access the network: {url}")
 
     monkeypatch.setattr(polite_fetcher, "urllib_transport", no_network)
+
+    # Never connect to a real mail server.
+    def no_smtp(*args, **kwargs):
+        raise AssertionError("Tests must not connect to an SMTP server.")
+
+    monkeypatch.setattr(smtplib, "SMTP", no_smtp)
 
     return guard_path
