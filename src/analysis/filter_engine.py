@@ -1,41 +1,18 @@
 
-import unicodedata
-
-
-def normalize_text(value):
-    """Normalize text for reliable comparisons."""
-
-    if value is None:
-        return ""
-
-    value = str(value).strip().casefold()
-
-    # Handle Turkish characters
-    value = value.replace("ı", "i")
-
-    value = unicodedata.normalize("NFKD", value)
-
-    value = "".join(
-        char for char in value
-        if not unicodedata.combining(char)
-    )
-
-    return value
-
-
-def normalize_room_type(value):
-    """
-    Normalize a room type for comparison.
-
-    Listings write the same layout as "2+1", "2 + 1" or "2 +1".
-    All whitespace is removed so these compare equal.
-    """
-
-    return "".join(normalize_text(value).split())
+# Re-exported: other modules import them from here.
+from analysis.text import normalize_room_type, normalize_text  # noqa: F401
+from analysis.room_profiles import profile_for_listing
 
 
 def evaluate_listing(listing, profile):
-    """Evaluate a listing against the search profile."""
+    """
+    Evaluate a listing against the search profile.
+
+    With several room types in the profile, the listing is checked
+    against the budget of its own room type.
+    """
+
+    profile = profile_for_listing(listing, profile)
 
     reasons = []
     review_reasons = []

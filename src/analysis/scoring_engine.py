@@ -1,5 +1,6 @@
 
-from analysis.filter_engine import normalize_text
+from analysis.room_profiles import profile_for_listing
+from analysis.text import normalize_text
 
 
 def clamp(value, minimum=0, maximum=100):
@@ -109,7 +110,13 @@ def calculate_listing_quality(listing):
 
 
 def score_listing(listing, profile):
-    """Calculate weighted score for a listing."""
+    """
+    Calculate weighted score for a listing.
+
+    The price is scored against the budget of the listing's room type.
+    """
+
+    profile = profile_for_listing(listing, profile)
 
     scores = {
         "price": calculate_price_score(

@@ -1,16 +1,27 @@
-
 {
   "property_type": "apartment",
   "listing_type": "rent",
-  "rooms": "2+1",
+  "room_types": [
+    {
+      "rooms": "2+1",
+      "budget": {
+        "min": 20000,
+        "max": 40000,
+        "unfurnished_max": 35000,
+        "currency": "TRY"
+      }
+    },
+    {
+      "rooms": "1+1",
+      "budget": {
+        "min": 10000,
+        "max": 20000,
+        "currency": "TRY"
+      }
+    }
+  ],
   "furnished": true,
   "furnished_required": false,
-  "budget": {
-    "min": 20000,
-    "max": 40000,
-    "unfurnished_max": 35000,
-    "currency": "TRY"
-  },
   "locations": [
     "Kadikoy",
     "Maltepe",

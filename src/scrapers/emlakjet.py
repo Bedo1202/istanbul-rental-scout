@@ -17,7 +17,8 @@ import json
 import re
 from html.parser import HTMLParser
 
-from analysis.filter_engine import normalize_room_type, normalize_text
+from analysis.room_profiles import room_profiles
+from analysis.text import normalize_room_type, normalize_text
 from scrapers.polite_fetcher import PageNotFound, ScrapeStopped
 
 
@@ -239,9 +240,10 @@ def scrape(
     log=print
 ):
     """
-    Scrape up to `pages` search pages per profile district (filtered by
-    the profile's room type) and the listing pages of new candidates:
-    within the budget first, then those up to WATCH_MARGIN above it.
+    Scrape up to `pages` search pages per profile district and room
+    type (each room type with its own budget) and the listing pages of
+    new candidates: within the budget first, then those up to
+    WATCH_MARGIN above it.
 
     known_ids: listing numbers already in the database. Their listing
     page is not opened again; their record only carries the current
@@ -258,13 +260,22 @@ def scrape(
     stopped = None
     seen = set()
 
-    for district in profile["locations"]:
+    # Each candidate remembers its room profile to order detail requests.
+    in_budget = set()
+
+    searches = [
+        (district, variant)
+        for variant in room_profiles(profile)
+        for district in profile["locations"]
+    ]
+
+    for district, variant in searches:
 
         found = 0
         matched = 0
 
         for page in range(1, max(pages, 1) + 1):
-            url = search_url(district, profile.get("rooms"), page)
+            url = search_url(district, variant.get("rooms"), page)
 
             try:
                 html = fetcher.fetch(url)
@@ -288,16 +299,22 @@ def scrape(
                 # complete (a rise and a later fall are both recorded).
                 if (
                     item["ilan_no"] in known_ids
-                    or is_candidate(item, profile, margin=WATCH_MARGIN)
+                    or is_candidate(item, variant, margin=WATCH_MARGIN)
                 ):
                     seen.add(item["ilan_no"])
                     candidates.append(item)
                     matched += 1
 
+                    if is_candidate(item, variant):
+                        in_budget.add(item["ilan_no"])
+
             if not listings or not has_next_page(html):
                 break
 
-        log(f"{district}: {found} listings, {matched} candidates")
+        log(
+            f"{district} {variant.get('rooms')}: {found} listings, "
+            f"{matched} candidates"
+        )
 
         if stopped:
             break
@@ -306,7 +323,7 @@ def scrape(
     new = [item for item in candidates if item["ilan_no"] not in known_ids]
 
     # Listing pages for in-budget candidates are opened first.
-    new.sort(key=lambda item: not is_candidate(item, profile))
+    new.sort(key=lambda item: item["ilan_no"] not in in_budget)
 
     records = list(known)
     deferred = 0

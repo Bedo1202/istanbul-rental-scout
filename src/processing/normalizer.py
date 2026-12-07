@@ -1,7 +1,7 @@
 
 import re
 
-from analysis.filter_engine import normalize_text
+from analysis.text import normalize_text
 from models.listing import Listing
 
 

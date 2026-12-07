@@ -142,14 +142,26 @@ Preferences live in `config/search_profile.json`:
 
 | Field | Meaning |
 |---|---|
-| `budget.min` / `budget.max` | Monthly rent range (TRY) |
-| `budget.unfurnished_max` | Optional lower maximum for unfurnished flats (e.g. 35000 while `max` is 40000) |
+| `room_types` | The room layouts searched, each with its own budget (see below) |
+| `…budget.min` / `…budget.max` | Monthly rent range (TRY) for that room layout |
+| `…budget.unfurnished_max` | Optional lower maximum for unfurnished flats (e.g. 35000 while `max` is 40000) |
 | `locations` | Preferred districts. Turkish spellings are matched loosely: `Üsküdar`, `ÜSKÜDAR` and `Uskudar` are the same |
-| `rooms` | Room layout, e.g. `2+1` (`2 + 1` also matches) |
 | `furnished` | Preferred furnished status |
 | `furnished_required` | `true` (default): other status is rejected. `false`: other status is allowed but gets half the furnished points |
 | `transport.maximum_walking_minutes` | Maximum walk to the metro |
 | `scoring` | Weights of the score criteria (price, location, transport, building, listing quality, furnished). Leave out `furnished` to not score it |
+
+```json
+"room_types": [
+  {"rooms": "2+1", "budget": {"min": 20000, "max": 40000, "unfurnished_max": 35000}},
+  {"rooms": "1+1", "budget": {"min": 10000, "max": 20000}}
+]
+```
+
+Each listing is filtered and its price scored against the budget of its own
+room layout (`2 + 1` matches `2+1`); the scraper searches every layout. All
+other settings are shared. A profile may instead use a single top-level
+`rooms` and `budget`.
 
 ## How listings are evaluated
 

@@ -12,7 +12,7 @@ the same price should not be merged. Missing a re-post is less harmful
 than hiding a real flat.
 """
 
-from analysis.filter_engine import normalize_room_type, normalize_text
+from analysis.text import normalize_room_type, normalize_text
 
 
 def duplicate_key(listing):
