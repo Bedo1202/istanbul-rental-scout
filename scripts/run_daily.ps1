@@ -79,7 +79,7 @@ if (-not (Test-Path $python)) {
 
 # 1. Tarama. Site bizi durdurursa (çıkış kodu 1) yine de devam edilir:
 #    o ana kadar toplananlar ve mevcut ilanlar değerlendirilir.
-$scrapeCode = Invoke-Python 'src\scrape.py emlakjet'
+$scrapeCode = Invoke-Python 'src\scrape.py emlakjet --max-details 60'
 Write-RunLog "scrape.py çıkış kodu: $scrapeCode"
 
 # 2. İçeri alma, değerlendirme, rapor dosyası ve e-posta

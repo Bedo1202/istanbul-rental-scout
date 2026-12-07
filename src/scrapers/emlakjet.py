@@ -48,6 +48,14 @@ DETAIL_FIELDS = {
 ROOM_SLUG_PATTERN = re.compile(r"^\d+-\d+$")
 
 NEXT_PAGE_PATTERN = re.compile(r'<link[^>]*rel="next"', re.I)
+PAGE_LINK_PATTERN = re.compile(r"[?&;]sayfa=(\d+)")
+
+# Search results cheapest first: every listing within the budget is
+# reached before the more expensive ones, however many pages there are.
+SORT_ORDER = "dusuk-fiyat"
+
+# Safety limit on search pages per district and room type.
+MAX_PAGES = 10
 
 
 def room_slug(rooms):
@@ -60,28 +68,66 @@ def room_slug(rooms):
 
 def search_url(district, rooms=None, page=1):
     """
-    ('Üsküdar', '2+1', 2) -> .../kiralik-daire/istanbul-uskudar/2-1?sayfa=2
-    Without a known room type the district page is used unfiltered.
+    Search page sorted cheapest first, e.g. ('Üsküdar', '2+1', 2) ->
+    .../kiralik-daire/istanbul-uskudar?filtreler=oda-sayisi=2-1&siralama=dusuk-fiyat&sayfa=2
+    Without a known room type no room filter is applied.
     """
 
     slug = re.sub(r"[^a-z0-9]+", "-", normalize_text(district)).strip("-")
-    url = f"{BASE_URL}/kiralik-daire/istanbul-{slug}"
+
+    filters = []
 
     rooms_part = room_slug(rooms) if rooms else None
 
     if rooms_part:
-        url += f"/{rooms_part}"
+        filters.append(f"oda-sayisi={rooms_part}")
+
+    filters.append(f"siralama={SORT_ORDER}")
+
+    url = (
+        f"{BASE_URL}/kiralik-daire/istanbul-{slug}"
+        f"?filtreler={'&'.join(filters)}"
+    )
 
     if page > 1:
-        url += f"?sayfa={page}"
+        url += f"&sayfa={page}"
 
     return url
 
 
-def has_next_page(html):
-    """True if the search page links to a next page."""
+def has_next_page(html, page=1):
+    """
+    True if the search page links to a next page: a rel="next" link or
+    a pagination link to a page after `page`.
+    """
 
-    return bool(NEXT_PAGE_PATTERN.search(html))
+    if NEXT_PAGE_PATTERN.search(html):
+        return True
+
+    return any(
+        int(number) > page for number in PAGE_LINK_PATTERN.findall(html)
+    )
+
+
+def price_ceiling(profile):
+    """Highest price still collected: budget maximum plus WATCH_MARGIN."""
+
+    return profile["budget"]["max"] * (1 + WATCH_MARGIN)
+
+
+def past_price_ceiling(listings, profile):
+    """
+    True if the (cheapest first) page reaches prices above the ceiling,
+    so later pages hold no candidates.
+    """
+
+    prices = [
+        item["fiyat"] for item in listings
+        if isinstance(item.get("fiyat"), (int, float))
+        and not isinstance(item.get("fiyat"), bool)
+    ]
+
+    return bool(prices) and max(prices) > price_ceiling(profile)
 
 
 def _walk(node, found):
@@ -236,14 +282,15 @@ def is_candidate(listing, profile, margin=0.0):
 
 
 def scrape(
-    profile, fetcher, max_details=30, pages=3, known_ids=frozenset(),
-    log=print
+    profile, fetcher, max_details=30, pages=MAX_PAGES,
+    known_ids=frozenset(), log=print
 ):
     """
-    Scrape up to `pages` search pages per profile district and room
-    type (each room type with its own budget) and the listing pages of
-    new candidates: within the budget first, then those up to
-    WATCH_MARGIN above it.
+    Scrape the search pages (cheapest first) of every profile district
+    and room type (each room type with its own budget) until prices pass
+    the budget plus WATCH_MARGIN, at most `pages` pages each. Then open
+    the listing pages of new candidates: within the budget first, then
+    those up to WATCH_MARGIN above it.
 
     known_ids: listing numbers already in the database. Their listing
     page is not opened again; their record only carries the current
@@ -308,7 +355,11 @@ def scrape(
                     if is_candidate(item, variant):
                         in_budget.add(item["ilan_no"])
 
-            if not listings or not has_next_page(html):
+            if (
+                not listings
+                or past_price_ceiling(listings, variant)
+                or not has_next_page(html, page)
+            ):
                 break
 
         log(

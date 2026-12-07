@@ -41,8 +41,12 @@ def parse_args(argv):
     parser.add_argument(
         "--pages",
         type=int,
-        default=3,
-        help="Search pages per district (default 3)."
+        default=emlakjet.MAX_PAGES,
+        help=(
+            "Maximum search pages per district and room type "
+            f"(default {emlakjet.MAX_PAGES}); reading stops earlier once "
+            "prices pass the budget."
+        )
     )
     parser.add_argument(
         "--delay",

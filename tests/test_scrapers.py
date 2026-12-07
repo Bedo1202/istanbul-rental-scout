@@ -216,23 +216,31 @@ def test_tests_cannot_reach_the_real_network():
 # Parsing
 # ---------------------------------------------------------------------------
 
+SORTED = "siralama=dusuk-fiyat"
+
+
 def test_search_url_uses_ascii_district_slug():
 
-    assert search_url("Üsküdar") == f"{BASE}/kiralik-daire/istanbul-uskudar"
-    assert search_url("Kadikoy") == f"{BASE}/kiralik-daire/istanbul-kadikoy"
+    assert search_url("Üsküdar") == (
+        f"{BASE}/kiralik-daire/istanbul-uskudar?filtreler={SORTED}"
+    )
+    assert search_url("Kadikoy").startswith(
+        f"{BASE}/kiralik-daire/istanbul-kadikoy?"
+    )
 
 
-@pytest.mark.parametrize("rooms, page, suffix", [
-    ("2+1", 1, "/2-1"),
-    ("2 + 1", 1, "/2-1"),
-    ("2+1", 3, "/2-1?sayfa=3"),
-    (None, 2, "?sayfa=2"),
-    ("stüdyo", 1, ""),          # unknown format: unfiltered page
+# The format the site itself redirects to (checked on the live site).
+@pytest.mark.parametrize("rooms, page, query", [
+    ("2+1", 1, f"oda-sayisi=2-1&{SORTED}"),
+    ("2 + 1", 1, f"oda-sayisi=2-1&{SORTED}"),
+    ("2+1", 3, f"oda-sayisi=2-1&{SORTED}&sayfa=3"),
+    (None, 2, f"{SORTED}&sayfa=2"),
+    ("stüdyo", 1, SORTED),          # unknown format: no room filter
 ])
-def test_search_url_room_filter_and_page(rooms, page, suffix):
+def test_search_url_room_filter_sort_and_page(rooms, page, query):
 
     assert search_url("Pendik", rooms, page) == (
-        f"{BASE}/kiralik-daire/istanbul-pendik{suffix}"
+        f"{BASE}/kiralik-daire/istanbul-pendik?filtreler={query}"
     )
 
 
@@ -242,6 +250,29 @@ def test_has_next_page():
         '<link rel="next" href="https://www.emlakjet.com/x?sayfa=2"/>'
     )
     assert not emlakjet.has_next_page('<link rel="prev" href="/x"/>')
+
+
+def test_has_next_page_from_pagination_links():
+
+    links = (
+        '<a href="/kiralik-daire/istanbul-pendik?filtreler=oda-sayisi=2-1'
+        '&amp;siralama=dusuk-fiyat&amp;sayfa={}">x</a>'
+    )
+    html = "".join(links.format(n) for n in (1, 2, 3))
+
+    assert emlakjet.has_next_page(html, page=2)
+    assert not emlakjet.has_next_page(html, page=3)
+
+
+def test_past_price_ceiling():
+
+    # Budget max 40000 + 15% watch margin = 46000.
+    below = [{"fiyat": 30000}, {"fiyat": 46000}]
+    above = [{"fiyat": 30000}, {"fiyat": 46001}]
+
+    assert not emlakjet.past_price_ceiling(below, PROFILE)
+    assert emlakjet.past_price_ceiling(above, PROFILE)
+    assert not emlakjet.past_price_ceiling([{"fiyat": None}], PROFILE)
 
 
 def test_parse_search_page_extracts_listing_fields():
@@ -435,6 +466,63 @@ def test_follows_next_pages_up_to_limit():
 
     assert search_url("Pendik", "2+1", 3) not in site.requests
     assert [r["ilan_no"] for r in result["records"]] == ["5001", "5002"]
+
+
+def sorted_page(*prices, next_link=True, start=6000):
+    page = search_page(*[
+        ld_listing(str(start + n), price) for n, price in enumerate(prices)
+    ])
+    if next_link:
+        page = page.replace("</head>", '<link rel="next" href="x"/></head>')
+    return page
+
+
+def test_reads_pages_until_prices_pass_the_watch_range():
+
+    # Cheapest first: page 2 reaches 47000 (> 46000), so page 3 holds
+    # nothing within the budget plus watch margin and is not requested.
+    site = FakeSite({
+        search_url("Pendik", "2+1", 1): (200, sorted_page(
+            30000, 38000, start=6000)),
+        search_url("Pendik", "2+1", 2): (200, sorted_page(
+            41000, 47000, start=6100)),
+        search_url("Pendik", "2+1", 3): (200, sorted_page(
+            52000, start=6200)),
+    })
+    profile = dict(PROFILE, locations=["Pendik"])
+
+    result = emlakjet.scrape(
+        profile, fetcher_for(site), max_details=0,
+        known_ids={"6000", "6001", "6100"}, log=lambda s: None
+    )
+
+    assert search_url("Pendik", "2+1", 2) in site.requests
+    assert search_url("Pendik", "2+1", 3) not in site.requests
+    assert sorted(r["ilan_no"] for r in result["records"]) == [
+        "6000", "6001", "6100"
+    ]
+
+
+def test_reads_beyond_three_pages_while_prices_fit():
+
+    pages = {
+        search_url("Pendik", "2+1", n): (200, sorted_page(
+            20000 + n * 1000, start=7000 + n))
+        for n in range(1, 6)
+    }
+    site = FakeSite(pages)
+    profile = dict(PROFILE, locations=["Pendik"])
+
+    emlakjet.scrape(
+        profile, fetcher_for(site), max_details=0, log=lambda s: None
+    )
+
+    assert search_url("Pendik", "2+1", 5) in site.requests
+
+
+def test_default_page_limit():
+
+    assert emlakjet.MAX_PAGES >= 5
 
 
 def test_stops_paging_without_next_link_or_listings():

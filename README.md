@@ -83,12 +83,15 @@ python src/scrape.py emlakjet
 python src/main.py
 ```
 
-`scrape.py` reads up to 3 search pages (`--pages`) per district in the
-search profile, already filtered by the profile's room type
-(`/kiralik-daire/istanbul-pendik/2-1?sayfa=2`). For results that fit the
-budget and district it opens the listing page (for furnished status and
-building age) and writes them to `data/imports/emlakjet/`. The next
-`main.py` run imports them.
+`scrape.py` reads the search pages of every district and room type in the
+search profile, filtered by room type and sorted cheapest first
+(`/kiralik-daire/istanbul-pendik?filtreler=oda-sayisi=2-1&siralama=dusuk-fiyat&sayfa=2`).
+It stops reading once a page passes the budget plus the 15% watch margin,
+so every listing within the budget is seen however many pages a district
+has (at most 10 pages, `--pages`). For results that fit the budget and
+district it opens the listing page (for furnished status and building age)
+and writes them to `data/imports/emlakjet/`. The next `main.py` run imports
+them.
 
 Listings already in the database are not opened again: their record only
 carries the current price, so price changes are still tracked and the
@@ -105,7 +108,7 @@ The scraper is deliberately slow and stops instead of pushing through:
 - robots.txt is checked before every request; if it cannot be read, nothing
   is requested.
 - One request every 8 seconds (`--delay`, minimum 5); at most 30 listing
-  pages per run (`--max-details`).
+  pages per run (`--max-details`; the daily task uses 60).
 - On HTTP 403/429/503 or a bot-check page it stops and exits with code 1.
   It never retries, changes identity or solves challenges.
 - Seller names and phone numbers are not collected.
