@@ -2,6 +2,7 @@
 import re
 
 from analysis.text import normalize_text
+from analysis.transit import nearest_station, station_label
 from models.listing import Listing
 
 
@@ -237,6 +238,24 @@ def normalize_listing(raw_data, source):
 
     neighborhood = get_value(raw_data, "neighborhood", "mahalle")
 
+    metro_minutes = parse_optional_int(
+        get_value(raw_data, "metro_walking_minutes", "metro_distance")
+    )
+    station_name = None
+
+    # Without a given walking time, estimate it from the coordinates.
+    if metro_minutes is None:
+        station = nearest_station(
+            parse_coordinate(get_value(raw_data, "latitude", "lat", "enlem")),
+            parse_coordinate(
+                get_value(raw_data, "longitude", "lng", "lon", "boylam")
+            )
+        )
+
+        if station is not None:
+            metro_minutes = station["minutes"]
+            station_name = station_label(station)
+
     return Listing(
         source=source,
         source_listing_id=normalize_listing_id(listing_id),
@@ -254,7 +273,24 @@ def normalize_listing(raw_data, source):
         building_age=parse_optional_int(
             get_value(raw_data, "building_age", "bina_yasi")
         ),
-        metro_walking_minutes=parse_optional_int(
-            get_value(raw_data, "metro_walking_minutes", "metro_distance")
-        )
+        metro_walking_minutes=metro_minutes,
+        nearest_station=station_name
     )
+
+
+def parse_coordinate(value):
+    """40.99 / "40.99" / "40,99" -> 40.99; anything else -> None."""
+
+    if isinstance(value, bool):
+        return None
+
+    if isinstance(value, (int, float)):
+        return float(value)
+
+    if isinstance(value, str):
+        try:
+            return float(value.strip().replace(",", "."))
+        except ValueError:
+            return None
+
+    return None

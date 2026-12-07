@@ -73,6 +73,7 @@ Accepted columns (English or Turkish name):
 | Furnished | `furnished`, `esyali` (`evet`/`hayır`, `eşyalı`/`eşyasız`, `yes`/`no`) | no |
 | Building age | `building_age`, `bina_yasi` | no |
 | Metro walk (min) | `metro_walking_minutes`, `metro_distance` | no |
+| Coordinates | `latitude`/`lat`/`enlem`, `longitude`/`lng`/`lon`/`boylam` | no; used to estimate the metro walk when it is not given |
 
 See `data/sample_listings.json` and `data/sample_listings.csv` for examples.
 
@@ -113,8 +114,37 @@ The scraper is deliberately slow and stops instead of pushing through:
   It never retries, changes identity or solves challenges.
 - Seller names and phone numbers are not collected.
 
-emlakjet has no metro distance field, so scraped listings have no
-`metro_walking_minutes`.
+emlakjet gives no metro distance, but its listing pages contain the
+listing's coordinates. From them the walking time to the nearest metro or
+Marmaray station is estimated (see below).
+
+### Metro walking time
+
+`config/rail_stations.json` holds the M4, M5, M8 and Marmaray stations on
+the Anatolian side (only those in use; lines under construction are left
+out until they open). For a listing with coordinates but no given walking
+time, the nearest station is found and the walk estimated as the
+straight-line distance × 1.3 (streets are not straight) at 80 m per
+minute. The report shows it as `7 min to Kartal (M4), estimate`.
+
+Listing coordinates are set by the seller and may be approximate, so treat
+the time as a guide. Metrobüs, bus and ferry stops are not counted.
+
+When a line or station opens, rebuild the station file (about 15 requests
+to Wikidata, 6 seconds apart; station data CC0):
+
+```powershell
+python scripts/update_stations.py
+```
+
+Listings stored before coordinates were read have no walking time. A
+one-off run opens their pages again and fills it in (only missing values
+are filled; nothing else stored is changed):
+
+```powershell
+python src/scrape.py emlakjet --recheck-missing-metro
+python src/main.py
+```
 
 ### Trying it with sample data
 
@@ -252,7 +282,8 @@ suite cannot modify `data/rental_scout.db` or move files in `data/imports/`.
 ## Project structure
 
 ```
-config/                 search profile
+config/                 search profile, rail stations
+scripts/                daily task, schedule installer, station update
 data/                   sample listings; imports/ inbox and the local
                         database (both git-ignored)
 src/

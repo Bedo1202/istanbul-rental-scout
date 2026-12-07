@@ -1,0 +1,566 @@
+{
+  "source": "Wikidata (CC0), via scripts/update_stations.py",
+  "updated": "2026-12-07",
+  "stations": [
+    {
+      "name": "Üsküdar",
+      "line": "M5, Marmaray",
+      "lat": 41.025797,
+      "lng": 29.014045,
+      "wikidata": "Q18712605"
+    },
+    {
+      "name": "Kadıköy",
+      "line": "M4",
+      "lat": 40.990201,
+      "lng": 29.021499,
+      "wikidata": "Q18712376"
+    },
+    {
+      "name": "Fıstıkağacı",
+      "line": "M5",
+      "lat": 41.028181,
+      "lng": 29.02855,
+      "wikidata": "Q46599122"
+    },
+    {
+      "name": "Ayrılık Çeşmesi",
+      "line": "M4, Marmaray",
+      "lat": 41.000187,
+      "lng": 29.030125,
+      "wikidata": "Q18712120"
+    },
+    {
+      "name": "Bağlarbaşı",
+      "line": "M5",
+      "lat": 41.021432,
+      "lng": 29.036864,
+      "wikidata": "Q46601103"
+    },
+    {
+      "name": "Söğütlüçeşme",
+      "line": "Marmaray",
+      "lat": 40.991002,
+      "lng": 29.037654,
+      "wikidata": "Q7666457"
+    },
+    {
+      "name": "Acıbadem",
+      "line": "M4",
+      "lat": 41.002354,
+      "lng": 29.044399,
+      "wikidata": "Q46639579"
+    },
+    {
+      "name": "Altunizade",
+      "line": "M5",
+      "lat": 41.021925,
+      "lng": 29.048303,
+      "wikidata": "Q46602031"
+    },
+    {
+      "name": "Feneryolu",
+      "line": "Marmaray",
+      "lat": 40.978836,
+      "lng": 29.048639,
+      "wikidata": "Q15136719"
+    },
+    {
+      "name": "Ünalan",
+      "line": "M4",
+      "lat": 40.998083,
+      "lng": 29.060211,
+      "wikidata": "Q46642861"
+    },
+    {
+      "name": "Kısıklı",
+      "line": "M5",
+      "lat": 41.022159,
+      "lng": 29.062156,
+      "wikidata": "Q46603453"
+    },
+    {
+      "name": "Göztepe",
+      "line": "Marmaray",
+      "lat": 40.979153,
+      "lng": 29.062626,
+      "wikidata": "Q5626765"
+    },
+    {
+      "name": "Göztepe",
+      "line": "M4",
+      "lat": 40.994047,
+      "lng": 29.070678,
+      "wikidata": "Q46690706"
+    },
+    {
+      "name": "Bulgurlu",
+      "line": "M5",
+      "lat": 41.01622,
+      "lng": 29.07629,
+      "wikidata": "Q46604381"
+    },
+    {
+      "name": "Erenköy",
+      "line": "Marmaray",
+      "lat": 40.971627,
+      "lng": 29.076369,
+      "wikidata": "Q43398833"
+    },
+    {
+      "name": "Suadiye",
+      "line": "Marmaray",
+      "lat": 40.960479,
+      "lng": 29.084557,
+      "wikidata": "Q48989341"
+    },
+    {
+      "name": "Ümraniye",
+      "line": "M5",
+      "lat": 41.02473,
+      "lng": 29.08482,
+      "wikidata": "Q46610654"
+    },
+    {
+      "name": "Ayşekadın",
+      "line": "M8",
+      "lat": 40.966803,
+      "lng": 29.086741,
+      "wikidata": "Q107050621"
+    },
+    {
+      "name": "Yenisahra",
+      "line": "M4",
+      "lat": 40.984581,
+      "lng": 29.090465,
+      "wikidata": "Q46696116"
+    },
+    {
+      "name": "Emin Ali Paşa",
+      "line": "M8",
+      "lat": 40.960668,
+      "lng": 29.093551,
+      "wikidata": "Q107050620"
+    },
+    {
+      "name": "Bostancı",
+      "line": "Marmaray",
+      "lat": 40.954155,
+      "lng": 29.094115,
+      "wikidata": "Q4947652"
+    },
+    {
+      "name": "Bostancı",
+      "line": "M8",
+      "lat": 40.951762,
+      "lng": 29.096616,
+      "wikidata": "Q107050647"
+    },
+    {
+      "name": "Çarşı",
+      "line": "M5",
+      "lat": 41.026031,
+      "lng": 29.096981,
+      "wikidata": "Q46614136"
+    },
+    {
+      "name": "Kozyatağı",
+      "line": "M4, M8",
+      "lat": 40.977493,
+      "lng": 29.099917,
+      "wikidata": "Q114045182"
+    },
+    {
+      "name": "Bostancı",
+      "line": "M4",
+      "lat": 40.964791,
+      "lng": 29.105367,
+      "wikidata": "Q46717966"
+    },
+    {
+      "name": "Küçükyalı",
+      "line": "Marmaray",
+      "lat": 40.946236,
+      "lng": 29.106897,
+      "wikidata": "Q55616344"
+    },
+    {
+      "name": "Yamanevler",
+      "line": "M5",
+      "lat": 41.024242,
+      "lng": 29.108732,
+      "wikidata": "Q46618973"
+    },
+    {
+      "name": "Küçükbakkalköy",
+      "line": "M8",
+      "lat": 40.978935,
+      "lng": 29.111799,
+      "wikidata": "Q107050622"
+    },
+    {
+      "name": "İdealtepe",
+      "line": "Marmaray",
+      "lat": 40.937868,
+      "lng": 29.114146,
+      "wikidata": "Q55638302"
+    },
+    {
+      "name": "Çakmak",
+      "line": "M5",
+      "lat": 41.021571,
+      "lng": 29.118445,
+      "wikidata": "Q61077106"
+    },
+    {
+      "name": "Küçükyalı",
+      "line": "M4",
+      "lat": 40.948877,
+      "lng": 29.122069,
+      "wikidata": "Q46719269"
+    },
+    {
+      "name": "Süreyya Plajı",
+      "line": "Marmaray",
+      "lat": 40.926811,
+      "lng": 29.124202,
+      "wikidata": "Q97320827"
+    },
+    {
+      "name": "İçerenköy",
+      "line": "M8",
+      "lat": 40.979027,
+      "lng": 29.126215,
+      "wikidata": "Q107050623"
+    },
+    {
+      "name": "Ihlamurkuyu",
+      "line": "M5",
+      "lat": 41.019781,
+      "lng": 29.130596,
+      "wikidata": "Q61077105"
+    },
+    {
+      "name": "Maltepe",
+      "line": "Marmaray",
+      "lat": 40.920609,
+      "lng": 29.13358,
+      "wikidata": "Q6744772"
+    },
+    {
+      "name": "Kayışdağı",
+      "line": "M8",
+      "lat": 40.984684,
+      "lng": 29.13771,
+      "wikidata": "Q107050624"
+    },
+    {
+      "name": "Maltepe",
+      "line": "M4",
+      "lat": 40.935793,
+      "lng": 29.139493,
+      "wikidata": "Q46722306"
+    },
+    {
+      "name": "Altınşehir",
+      "line": "M5",
+      "lat": 41.016672,
+      "lng": 29.140026,
+      "wikidata": "Q61077108"
+    },
+    {
+      "name": "Huzurevi",
+      "line": "M4",
+      "lat": 40.929935,
+      "lng": 29.146778,
+      "wikidata": "Q46723536"
+    },
+    {
+      "name": "İmam Hatip Lisesi",
+      "line": "M5",
+      "lat": 41.015958,
+      "lng": 29.151777,
+      "wikidata": "Q61077112"
+    },
+    {
+      "name": "Parseller",
+      "line": "M8",
+      "lat": 41.031247,
+      "lng": 29.15265,
+      "wikidata": "Q107050629"
+    },
+    {
+      "name": "Mevlana",
+      "line": "M8",
+      "lat": 40.992184,
+      "lng": 29.153381,
+      "wikidata": "Q107050625"
+    },
+    {
+      "name": "Gülsuyu",
+      "line": "M4",
+      "lat": 40.923846,
+      "lng": 29.154702,
+      "wikidata": "Q46724388"
+    },
+    {
+      "name": "Cevizli",
+      "line": "Marmaray",
+      "lat": 40.910421,
+      "lng": 29.15574,
+      "wikidata": "Q97320607"
+    },
+    {
+      "name": "İMES",
+      "line": "M8",
+      "lat": 41.000231,
+      "lng": 29.156166,
+      "wikidata": "Q107050626"
+    },
+    {
+      "name": "Huzur",
+      "line": "M8",
+      "lat": 41.022639,
+      "lng": 29.159634,
+      "wikidata": "Q107050628"
+    },
+    {
+      "name": "MODOKO-KEYAP",
+      "line": "M8",
+      "lat": 41.007388,
+      "lng": 29.161999,
+      "wikidata": "Q107050627"
+    },
+    {
+      "name": "Dudullu",
+      "line": "M5, M8",
+      "lat": 41.01529,
+      "lng": 29.163274,
+      "wikidata": "Q116050653"
+    },
+    {
+      "name": "Esenkent",
+      "line": "M4",
+      "lat": 40.920795,
+      "lng": 29.166438,
+      "wikidata": "Q46727132"
+    },
+    {
+      "name": "Atalar",
+      "line": "Marmaray",
+      "lat": 40.898398,
+      "lng": 29.169588,
+      "wikidata": "Q97320574"
+    },
+    {
+      "name": "Başak",
+      "line": "Marmaray",
+      "lat": 40.890402,
+      "lng": 29.177395,
+      "wikidata": "Q58814877"
+    },
+    {
+      "name": "Hastane-Adliye",
+      "line": "M4",
+      "lat": 40.916374,
+      "lng": 29.178255,
+      "wikidata": "Q46729278"
+    },
+    {
+      "name": "Necip Fazıl",
+      "line": "M5",
+      "lat": 41.01639,
+      "lng": 29.179267,
+      "wikidata": "Q61077116"
+    },
+    {
+      "name": "Çekmeköy",
+      "line": "M5",
+      "lat": 41.014552,
+      "lng": 29.189149,
+      "wikidata": "Q61077102"
+    },
+    {
+      "name": "Kartal",
+      "line": "Marmaray",
+      "lat": 40.888579,
+      "lng": 29.191182,
+      "wikidata": "Q55615709"
+    },
+    {
+      "name": "Soğanlık",
+      "line": "M4",
+      "lat": 40.913204,
+      "lng": 29.19245,
+      "wikidata": "Q46734525"
+    },
+    {
+      "name": "Meclis",
+      "line": "M5",
+      "lat": 41.009695,
+      "lng": 29.198788,
+      "wikidata": "Q100410801"
+    },
+    {
+      "name": "Yunus",
+      "line": "Marmaray",
+      "lat": 40.884563,
+      "lng": 29.210422,
+      "wikidata": "Q58814876"
+    },
+    {
+      "name": "Kartal",
+      "line": "M4",
+      "lat": 40.906576,
+      "lng": 29.211337,
+      "wikidata": "Q46771044"
+    },
+    {
+      "name": "Sarıgazi",
+      "line": "M5",
+      "lat": 41.010113,
+      "lng": 29.212615,
+      "wikidata": "Q100410711"
+    },
+    {
+      "name": "Sancaktepe Şehir Hastanesi",
+      "line": "M5",
+      "lat": 41.001501,
+      "lng": 29.21729,
+      "wikidata": "Q100411047"
+    },
+    {
+      "name": "Yakacık-Adnan Kahveci",
+      "line": "M4",
+      "lat": 40.896621,
+      "lng": 29.227143,
+      "wikidata": "Q46792245"
+    },
+    {
+      "name": "Sancaktepe",
+      "line": "M5",
+      "lat": 40.992086,
+      "lng": 29.229023,
+      "wikidata": "Q100411105"
+    },
+    {
+      "name": "Samandıra Merkez",
+      "line": "M5",
+      "lat": 40.9837,
+      "lng": 29.231255,
+      "wikidata": "Q100411162"
+    },
+    {
+      "name": "Pendik",
+      "line": "Marmaray",
+      "lat": 40.880292,
+      "lng": 29.231591,
+      "wikidata": "Q7162415"
+    },
+    {
+      "name": "Pendik",
+      "line": "M4",
+      "lat": 40.888655,
+      "lng": 29.238586,
+      "wikidata": "Q46803671"
+    },
+    {
+      "name": "Veysel Karani",
+      "line": "M5",
+      "lat": 40.969128,
+      "lng": 29.239859,
+      "wikidata": "Q100411219"
+    },
+    {
+      "name": "Tavşantepe",
+      "line": "M4",
+      "lat": 40.88216,
+      "lng": 29.248822,
+      "wikidata": "Q46804700"
+    },
+    {
+      "name": "Hasanpaşa",
+      "line": "M5",
+      "lat": 40.968736,
+      "lng": 29.254771,
+      "wikidata": "Q100411350"
+    },
+    {
+      "name": "Kaynarca",
+      "line": "Marmaray",
+      "lat": 40.871382,
+      "lng": 29.255941,
+      "wikidata": "Q43398839"
+    },
+    {
+      "name": "Fevzi Çakmak-Hastane",
+      "line": "M4",
+      "lat": 40.888788,
+      "lng": 29.26247,
+      "wikidata": "Q100411508"
+    },
+    {
+      "name": "Sultanbeyli",
+      "line": "M5",
+      "lat": 40.966161,
+      "lng": 29.272405,
+      "wikidata": "Q100411406"
+    },
+    {
+      "name": "Tersane",
+      "line": "Marmaray",
+      "lat": 40.861111,
+      "lng": 29.27323,
+      "wikidata": "Q58814868"
+    },
+    {
+      "name": "Yayalar-Şeyhli",
+      "line": "M4",
+      "lat": 40.904001,
+      "lng": 29.275629,
+      "wikidata": "Q100411596"
+    },
+    {
+      "name": "Güzelyalı",
+      "line": "Marmaray",
+      "lat": 40.856846,
+      "lng": 29.283511,
+      "wikidata": "Q58814865"
+    },
+    {
+      "name": "Aydıntepe",
+      "line": "Marmaray",
+      "lat": 40.85222,
+      "lng": 29.293197,
+      "wikidata": "Q55604581"
+    },
+    {
+      "name": "Kurtköy",
+      "line": "M4",
+      "lat": 40.909882,
+      "lng": 29.296685,
+      "wikidata": "Q100411666"
+    },
+    {
+      "name": "İçmeler",
+      "line": "Marmaray",
+      "lat": 40.845665,
+      "lng": 29.300048,
+      "wikidata": "Q55638303"
+    },
+    {
+      "name": "Sabiha Gökçen Havalimanı",
+      "line": "M4",
+      "lat": 40.906475,
+      "lng": 29.311361,
+      "wikidata": "Q97208556"
+    },
+    {
+      "name": "Tuzla",
+      "line": "Marmaray",
+      "lat": 40.830045,
+      "lng": 29.322251,
+      "wikidata": "Q43398837"
+    }
+  ]
+}

@@ -49,6 +49,14 @@ def parse_args(argv):
         )
     )
     parser.add_argument(
+        "--recheck-missing-metro",
+        action="store_true",
+        help=(
+            "Open the pages of stored listings without a metro walking "
+            "time again to fill it in (counts toward --max-details)."
+        )
+    )
+    parser.add_argument(
         "--delay",
         type=float,
         default=8.0,
@@ -93,7 +101,12 @@ def run(argv=None, fetcher=None):
 
     # Listings already stored need no listing page request.
     db_manager.initialize_database()
-    known_ids = db_manager.get_source_listing_ids(module.SOURCE)
+    # With --recheck-missing-metro, stored listings without a metro
+    # walking time count as new: their page is opened again and the
+    # walking time is filled in (one-off, for listings stored earlier).
+    known_ids = db_manager.get_source_listing_ids(
+        module.SOURCE, with_metro_only=args.recheck_missing_metro
+    )
 
     result = module.scrape(
         profile,

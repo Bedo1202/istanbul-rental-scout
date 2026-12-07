@@ -56,11 +56,23 @@ def initialize_database():
                 furnished INTEGER,
                 building_age INTEGER,
                 metro_walking_minutes INTEGER,
+                nearest_station TEXT,
                 listing_url TEXT NOT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(source, source_listing_id)
             )
         """)
+
+        # Databases created before the column existed.
+        columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(listings)")
+        }
+
+        if "nearest_station" not in columns:
+            connection.execute(
+                "ALTER TABLE listings ADD COLUMN nearest_station TEXT"
+            )
 
         connection.execute("""
             CREATE TABLE IF NOT EXISTS price_history (
@@ -84,6 +96,10 @@ def save_listing(listing):
     """
     Insert a new listing or update an existing listing.
     Record price changes in price_history.
+
+    For an existing listing only the price is updated, and a missing
+    metro walking time (with its station) is filled in; other stored
+    details are kept.
     """
 
     connection = get_connection()
@@ -113,9 +129,10 @@ def save_listing(listing):
                     furnished,
                     building_age,
                     metro_walking_minutes,
+                    nearest_station,
                     listing_url
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 listing.source,
                 listing.source_listing_id,
@@ -127,6 +144,7 @@ def save_listing(listing):
                 None if listing.furnished is None else int(listing.furnished),
                 listing.building_age,
                 listing.metro_walking_minutes,
+                getattr(listing, "nearest_station", None),
                 listing.listing_url
             ))
 
@@ -157,6 +175,17 @@ def save_listing(listing):
                 INSERT INTO price_history (listing_id, price)
                 VALUES (?, ?)
             """, (listing_id, old_price))
+
+        if listing.metro_walking_minutes is not None:
+            connection.execute("""
+                UPDATE listings
+                SET metro_walking_minutes = ?, nearest_station = ?
+                WHERE id = ? AND metro_walking_minutes IS NULL
+            """, (
+                listing.metro_walking_minutes,
+                getattr(listing, "nearest_station", None),
+                listing_id
+            ))
 
         # Check for price change
         if listing.price != old_price:
@@ -200,16 +229,21 @@ def get_all_listings():
         connection.close()
 
 
-def get_source_listing_ids(source):
-    """Return the listing numbers already stored for a source."""
+def get_source_listing_ids(source, with_metro_only=False):
+    """
+    Return the listing numbers already stored for a source.
+    with_metro_only: only those with a known metro walking time.
+    """
+
+    query = "SELECT source_listing_id FROM listings WHERE source = ?"
+
+    if with_metro_only:
+        query += " AND metro_walking_minutes IS NOT NULL"
 
     connection = get_connection()
 
     try:
-        cursor = connection.execute(
-            "SELECT source_listing_id FROM listings WHERE source = ?",
-            (source,)
-        )
+        cursor = connection.execute(query, (source,))
 
         return {row[0] for row in cursor.fetchall()}
 

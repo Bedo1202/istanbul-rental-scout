@@ -16,6 +16,9 @@ class Listing:
     neighborhood: str | None = None
     building_age: int | None = None
     metro_walking_minutes: int | None = None
+    # e.g. "Kartal (M4)" when the walking time was estimated from the
+    # listing's coordinates.
+    nearest_station: str | None = None
 
     def get_unique_key(self):
         return f"{self.source}:{self.source_listing_id}"

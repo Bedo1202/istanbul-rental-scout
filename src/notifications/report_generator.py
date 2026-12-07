@@ -27,6 +27,24 @@ def format_value(value, suffix=""):
     return f"{value}{suffix}"
 
 
+def format_metro(listing):
+    """
+    "12 min" from the source, or "7 min to Kartal (M4), estimate" when it
+    was estimated from the listing's coordinates.
+    """
+
+    minutes = listing.get("metro_walking_minutes")
+    station = listing.get("nearest_station")
+
+    if minutes is None or minutes == "":
+        return "Unknown"
+
+    if station:
+        return f"{minutes} min to {station}, estimate"
+
+    return f"{minutes} min"
+
+
 def format_furnished(value):
     """Show furnished status as Yes/No (stored as 1/0 in the database)."""
 
@@ -97,9 +115,7 @@ def _detail_rows(item):
         ("Rooms", format_value(listing.get("room_type"))),
         ("Furnished", format_furnished(listing.get("furnished"))),
         ("Building age", format_value(listing.get("building_age"), " years")),
-        ("Metro walking", format_value(
-            listing.get("metro_walking_minutes"), " min"
-        )),
+        ("Metro walking", format_metro(listing)),
         ("Score", f"{scoring['score']}/100"),
         ("Data coverage", f"{scoring['coverage']}%"),
     ]

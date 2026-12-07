@@ -50,6 +50,13 @@ ROOM_SLUG_PATTERN = re.compile(r"^\d+-\d+$")
 NEXT_PAGE_PATTERN = re.compile(r'<link[^>]*rel="next"', re.I)
 PAGE_LINK_PATTERN = re.compile(r"[?&;]sayfa=(\d+)")
 
+# The listing's own location in the page data (JSON inside a script,
+# quotes possibly escaped): "coordinates":{"lat":40.99,"lng":29.03}
+COORDINATES_PATTERN = re.compile(
+    r'\\?"coordinates\\?"\s*:\s*\{\s*\\?"lat\\?"\s*:\s*(-?\d+(?:\.\d+)?)'
+    r'\s*,\s*\\?"lng\\?"\s*:\s*(-?\d+(?:\.\d+)?)'
+)
+
 # Search results cheapest first: every listing within the budget is
 # reached before the more expensive ones, however many pages there are.
 SORT_ORDER = "dusuk-fiyat"
@@ -238,7 +245,10 @@ class _DefinitionListParser(HTMLParser):
 
 
 def parse_detail_page(html):
-    """Return furnished status and building age from a listing page."""
+    """
+    Return furnished status, building age and the listing's coordinates
+    (enlem/boylam, None if missing) from a listing page.
+    """
 
     parser = _DefinitionListParser()
     parser.feed(html)
@@ -252,6 +262,10 @@ def parse_detail_page(html):
     age = details["bina_yasi"]
     match = FIRST_INT_PATTERN.search(age) if age else None
     details["bina_yasi"] = int(match.group()) if match else None
+
+    coordinates = COORDINATES_PATTERN.search(html)
+    details["enlem"] = float(coordinates.group(1)) if coordinates else None
+    details["boylam"] = float(coordinates.group(2)) if coordinates else None
 
     return details
 
