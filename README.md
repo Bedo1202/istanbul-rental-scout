@@ -154,7 +154,7 @@ Preferences live in `config/search_profile.json`:
 ```json
 "room_types": [
   {"rooms": "2+1", "budget": {"min": 20000, "max": 40000, "unfurnished_max": 35000}},
-  {"rooms": "1+1", "budget": {"min": 10000, "max": 20000}}
+  {"rooms": "3+1", "budget": {"min": 20000, "max": 45000, "unfurnished_max": 40000}}
 ]
 ```
 

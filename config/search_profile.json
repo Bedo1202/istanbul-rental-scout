@@ -10,6 +10,15 @@
         "unfurnished_max": 35000,
         "currency": "TRY"
       }
+    },
+    {
+      "rooms": "3+1",
+      "budget": {
+        "min": 20000,
+        "max": 45000,
+        "unfurnished_max": 40000,
+        "currency": "TRY"
+      }
     }
   ],
   "furnished": true,
