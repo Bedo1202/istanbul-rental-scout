@@ -30,10 +30,51 @@ pip install pytest          # only needed to run the tests
 python src/main.py
 ```
 
-A normal run ingests the configured real sources (`DATA_SOURCES` in
-`src/main.py`), then filters, scores and reports on the listings in the
-database. No real sources are configured yet, so a normal run skips
-ingestion with a message and only reports on listings already stored.
+A normal run imports the files waiting in `data/imports/`, then filters,
+scores and reports on the listings in the database. With no files waiting,
+it skips ingestion and reports on the listings already stored.
+
+### Importing listings
+
+Export listings from a website as `.json` or `.csv` and put the file in a
+folder named after the website:
+
+```
+data/imports/
+  sahibinden/
+    2026-12-07.csv
+  hepsiemlak/
+    export.json
+```
+
+- **The folder name is the source.** Use lowercase letters, digits, `_` or
+  `-`. Always put exports of the same website in the same folder: a listing
+  is identified by (folder, listing id), so a later export updates the
+  stored listing and records the price change instead of adding a
+  duplicate.
+- **Imported files are moved** to `data/imports/<website>/processed/`, so an
+  old export is never read again. A file stays in the inbox, and is retried
+  next run, if it cannot be read, a record fails to save, or none of its
+  records is valid (usually wrong column names).
+- If several files are waiting, older files are imported first.
+- `data/imports/` is git-ignored.
+
+Accepted columns (English or Turkish name):
+
+| Field | Columns | Required |
+|---|---|---|
+| Listing id | `source_listing_id`, `listing_id`, `id`, `ilan_no` | yes |
+| Title | `title`, `baslik` | yes |
+| Price | `price`, `fiyat` (`27500`, `27.500 TL`, `₺27 500`) | yes |
+| District | `district`, `ilce` | yes |
+| Room type | `room_type`, `rooms`, `oda_sayisi` | yes |
+| URL | `listing_url`, `url`, `link` | yes |
+| Neighborhood | `neighborhood`, `mahalle` | no |
+| Furnished | `furnished`, `esyali` (`evet`/`hayır`, `eşyalı`/`eşyasız`, `yes`/`no`) | no |
+| Building age | `building_age`, `bina_yasi` | no |
+| Metro walk (min) | `metro_walking_minutes`, `metro_distance` | no |
+
+See `data/sample_listings.json` and `data/sample_listings.csv` for examples.
 
 ### Trying it with sample data
 
@@ -103,18 +144,19 @@ python -m pytest
 
 Every test runs against a temporary database. An automatic fixture in
 `tests/conftest.py` redirects the database path for every test, so the test
-suite cannot modify `data/rental_scout.db`.
+suite cannot modify `data/rental_scout.db` or move files in `data/imports/`.
 
 ## Project structure
 
 ```
 config/                 search profile
-data/                   sample listings (and the local database, git-ignored)
+data/                   sample listings; imports/ inbox and the local
+                        database (both git-ignored)
 src/
   main.py               command-line entry point
   collectors/           JSON and CSV readers
   processing/           normalizer (raw record → Listing)
-  pipeline/             ingestion: collect → normalize → save
+  pipeline/             ingestion (collect → normalize → save), import inbox
   database/             SQLite access and price history
   analysis/             filter and scoring engines
   notifications/        report, notification log, email

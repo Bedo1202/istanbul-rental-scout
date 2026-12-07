@@ -15,6 +15,11 @@ from database import db_manager
 from database.db_manager import get_all_listings
 
 from pipeline.ingestion import SourceConfig, run_ingestion
+from pipeline.imports import (
+    archive_file,
+    discover_import_sources,
+    should_archive
+)
 
 from notifications.report_generator import generate_report
 from notifications.notification_manager import (
@@ -26,9 +31,13 @@ from notifications.email_notifier import send_email
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
-# Real data sources ingested during normal execution.
-# No real sources are configured yet; add them here when available.
+# Fixed data sources ingested during normal execution, in addition to
+# the files waiting in IMPORTS_DIR. Fixed source files are never moved.
 DATA_SOURCES = []
+
+# Manual import inbox: IMPORTS_DIR/<website>/<export>.json or .csv
+# See pipeline/imports.py.
+IMPORTS_DIR = PROJECT_ROOT / "data" / "imports"
 
 # Bundled sample files (TEST listings). Only ingested with the explicit
 # --use-sample-data flag, and never into the default database.
@@ -127,17 +136,22 @@ def is_default_database(path):
     return _normalized_path(path) == _normalized_path(default)
 
 
-def run_ingestion_stage(sources):
+def run_ingestion_stage(sources, warnings=()):
     """Ingest the given sources and print a summary."""
 
     print("\nINGESTION")
     print("=========")
     print(f"Database: {db_manager.DB_PATH}")
 
+    for warning in warnings:
+        print(f"WARNING: {safe_text(warning)}")
+
     if not sources:
         print(
-            "No data sources configured. Ingestion skipped; "
+            "No files to import. Ingestion skipped; "
             "continuing with existing database listings.\n"
+            "To import listings, put exported .json or .csv files in "
+            "data/imports/<website>/ (for example data/imports/sahibinden/).\n"
             "To try the application with sample data, run with "
             "--use-sample-data and RENTAL_SCOUT_DB_PATH set to a "
             "separate database."
@@ -188,6 +202,52 @@ def run_ingestion_stage(sources):
         )
 
     return summary
+
+
+def archive_imports(sources, summary, import_sources):
+    """
+    Move successfully ingested import files to their processed folder.
+
+    A file that is kept stays in the inbox and is retried next run;
+    listings that were already saved are not duplicated on retry.
+    """
+
+    if not import_sources:
+        return
+
+    print("\nIMPORT FILES")
+    print("============")
+
+    for config, item in zip(sources, summary["sources"]):
+
+        if config not in import_sources:
+            continue
+
+        name = (
+            f"[{config.source}] "
+            f"{safe_text(Path(config.file_path).name)}"
+        )
+
+        if not should_archive(item):
+            print(
+                f"{name}: kept in inbox "
+                f"(not fully imported, will be retried next run)"
+            )
+            continue
+
+        try:
+            archive_file(config.file_path)
+
+        except OSError as error:
+            print(
+                f"{name}: imported, but could not be moved to "
+                f"processed/ ({type(error).__name__}; is it open in "
+                f"another program?). It will be read again next run; "
+                f"no duplicates are created."
+            )
+            continue
+
+        print(f"{name}: moved to processed/")
 
 
 def load_search_profile():
@@ -265,13 +325,20 @@ def main(argv=None):
             return 2
 
         print("\nSAMPLE DATA MODE")
+        # Sample files are never moved.
         sources = SAMPLE_DATA_SOURCES
+        import_sources = []
+        warnings = []
 
     else:
-        sources = DATA_SOURCES
+        discovery = discover_import_sources(IMPORTS_DIR)
+        import_sources = discovery.sources
+        warnings = discovery.warnings
+        sources = list(DATA_SOURCES) + import_sources
 
     # 0. Ingest sources into the database
-    run_ingestion_stage(sources)
+    summary = run_ingestion_stage(sources, warnings)
+    archive_imports(sources, summary, import_sources)
 
     # 1. Load search profile
     profile = load_search_profile()

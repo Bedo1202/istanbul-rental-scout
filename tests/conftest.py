@@ -1,6 +1,7 @@
 
 import pytest
 
+import main
 from database import db_manager
 
 
@@ -19,5 +20,8 @@ def isolate_database(tmp_path, monkeypatch):
     guard_path = tmp_path / "guard_rental_scout.db"
 
     monkeypatch.setattr(db_manager, "DB_PATH", guard_path)
+
+    # Never read or move the user's real import files.
+    monkeypatch.setattr(main, "IMPORTS_DIR", tmp_path / "guard_imports")
 
     return guard_path

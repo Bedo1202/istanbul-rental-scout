@@ -88,7 +88,7 @@ def test_normal_execution_does_not_ingest_sample_data(
     output = capsys.readouterr().out
 
     assert exit_code == 0
-    assert "No data sources configured. Ingestion skipped" in output
+    assert "No files to import. Ingestion skipped" in output
     assert "SAMPLE DATA MODE" not in output
     assert "Total listings: 0" in output
     assert listing_sources(fake_default_db) == []
