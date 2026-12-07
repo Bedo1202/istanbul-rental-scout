@@ -34,8 +34,8 @@ def parse_args(argv):
     parser.add_argument(
         "--max-details",
         type=int,
-        default=20,
-        help="Maximum listing pages opened per run (default 20)."
+        default=30,
+        help="Maximum listing pages opened per run (default 30)."
     )
     parser.add_argument(
         "--delay",

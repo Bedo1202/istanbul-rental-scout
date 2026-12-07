@@ -97,7 +97,12 @@ if ($mainCode -ne 0) {
 }
 elseif ($newReport) {
     $summary = Get-Content -Path $newReport.FullName -Encoding UTF8 -TotalCount 1
-    Show-Toast 'Yeni kiralık ilan' $summary $newReport.FullName
+
+    # The HTML version has clickable links; fall back to the text file.
+    $openPath = [System.IO.Path]::ChangeExtension($newReport.FullName, '.html')
+    if (-not (Test-Path $openPath)) { $openPath = $newReport.FullName }
+
+    Show-Toast 'Yeni kiralık ilan' $summary $openPath
 }
 
 if ($scrapeCode -ne 0) {

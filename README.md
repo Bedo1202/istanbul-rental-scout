@@ -88,11 +88,15 @@ profile, opens the listing pages of results that already fit the budget,
 room type and district (for furnished status and building age), and writes
 them to `data/imports/emlakjet/`. The next `main.py` run imports them.
 
+Listings up to 15% above the budget are saved too (their pages are opened
+last), so a price drop into the budget can be detected. They are not
+reported while they are above the budget.
+
 The scraper is deliberately slow and stops instead of pushing through:
 
 - robots.txt is checked before every request; if it cannot be read, nothing
   is requested.
-- One request every 8 seconds (`--delay`, minimum 5); at most 20 listing
+- One request every 8 seconds (`--delay`, minimum 5); at most 30 listing
   pages per run (`--max-details`).
 - On HTTP 403/429/503 or a bot-check page it stops and exits with code 1.
   It never retries, changes identity or solves challenges.
@@ -174,8 +178,18 @@ settings are described in `.env.example`; never commit a real `.env` file.
   the same listings appear on every run.
 - `python src/main.py --write-report` writes new listings to
   `data/reports/rapor-<date-time>.txt` (first line: a short summary) and
-  marks them as reported, so each listing is reported once. No file is
-  written when there is nothing new.
+  an `.html` version with clickable titles, and marks them as reported, so
+  each listing is reported once. No file is written when there is nothing
+  new.
+
+Every listing in the report shows its link right below the title and its
+source and listing number (e.g. `emlakjet #20172041`).
+
+**Price drops.** Price changes are kept in `price_history`. When a listing
+that was already reported becomes cheaper, it appears once in a
+**PRICE DROPS** section at the top of the next report
+(`36000 TL (was 38000 TL, -2000 TL)`). A further drop is reported again.
+A new listing that dropped shows the same note next to its price.
 
 ## Daily automatic run (Windows)
 

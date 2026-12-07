@@ -140,7 +140,7 @@ def test_failed_write_does_not_mark_listings(env, monkeypatch):
 
     save("1")
 
-    def broken(report, now=None):
+    def broken(report, html_report=None, now=None):
         raise OSError("disk full")
 
     monkeypatch.setattr(main, "write_report_file", broken)

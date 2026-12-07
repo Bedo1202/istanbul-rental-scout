@@ -23,7 +23,16 @@ from pipeline.imports import (
     should_archive
 )
 
-from notifications.report_generator import generate_report
+from notifications.report_generator import (
+    generate_html_report,
+    generate_report,
+    summary_line
+)
+from notifications.price_drops import (
+    annotate_price_drops,
+    find_unreported_drops,
+    mark_price_drops_reported
+)
 from notifications.notification_manager import (
     get_unnotified_listings,
     mark_listings_notified
@@ -306,12 +315,13 @@ def load_search_profile():
 
 
 
-def write_report_file(report, now=None):
+def write_report_file(report, html_report=None, now=None):
     """
-    Write the report to REPORTS_DIR and return its path.
+    Write the report to REPORTS_DIR and return the text file's path.
 
-    The first line of the file is a short summary that the daily
-    runner shows in the Windows notification.
+    The first line of the text file is a short summary that the daily
+    runner shows in the Windows notification. The HTML version (with
+    clickable links) is written next to it with the same name.
     """
 
     now = now or datetime.now()
@@ -327,6 +337,14 @@ def write_report_file(report, now=None):
         target = folder / f"{stem}-{counter}.txt"
         counter += 1
 
+    if html_report is not None:
+        html_target = target.with_suffix(".html")
+        html_partial = html_target.with_name(html_target.name + ".part")
+        html_partial.write_text(html_report, encoding="utf-8")
+        os.replace(html_partial, html_target)
+
+    # The text file is written last: the runner treats it as the
+    # signal that the report is complete.
     partial = target.with_name(target.name + ".part")
 
     # utf-8-sig so Notepad shows Turkish characters correctly.
@@ -350,25 +368,37 @@ def process_notifications(
         list(check_listings)
     )
 
+    # Listings reported on an earlier run whose price dropped since.
+    new_ids = {
+        item["listing"]["id"]
+        for item in new_listings + new_check_listings
+    }
+    price_drops = find_unreported_drops([
+        item for item in list(scored_listings) + list(check_listings)
+        if item["listing"]["id"] not in new_ids
+    ])
+
     print(f"New listings: {len(new_listings)}")
     print(f"New listings to check: {len(new_check_listings)}")
+    print(f"New price drops: {len(price_drops)}")
 
-    if not new_listings and not new_check_listings:
+    if not new_listings and not new_check_listings and not price_drops:
         print("No new listings to notify.")
         return
 
-    report = generate_report(new_listings, new_check_listings)
+    report = generate_report(new_listings, new_check_listings, price_drops)
 
     if write_report:
-        summary = (
-            f"{len(new_listings)} new matching listings, "
-            f"{len(new_check_listings)} new listings to check"
+        summary = summary_line(new_listings, new_check_listings, price_drops)
+        path = write_report_file(
+            f"{summary}\n\n{report}",
+            generate_html_report(new_listings, new_check_listings, price_drops)
         )
-        path = write_report_file(f"{summary}\n\n{report}")
 
-        # Only after the file exists: a failed write raises above and
-        # the listings are reported again next run.
+        # Only after the files exist: a failed write raises above and
+        # everything is reported again next run.
         mark_listings_notified(new_listings + new_check_listings)
+        mark_price_drops_reported(price_drops)
 
         print(f"Report written: {path}")
         print(f"REPORT_SUMMARY: {summary}")
@@ -460,14 +490,16 @@ def main(argv=None):
 
     # 4-5. Score matching listings, and listings that match except for
     #      an unknown metro distance (some sources never provide it)
-    scored_listings = score_items(results["MATCH"], profile)
-    check_listings = score_items(
+    scored_listings = annotate_price_drops(
+        score_items(results["MATCH"], profile)
+    )
+    check_listings = annotate_price_drops(score_items(
         [
             item for item in results["REVIEW"]
             if item["reasons"] == [METRO_UNKNOWN_REASON]
         ],
         profile
-    )
+    ))
 
     print(f"To check (metro distance unknown): {len(check_listings)}")
 

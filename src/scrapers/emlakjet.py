@@ -32,6 +32,10 @@ LISTING_ID_PATTERN = re.compile(r"-(\d+)/?$")
 
 FIRST_INT_PATTERN = re.compile(r"\d+")
 
+# Listings up to 15% above the budget are saved too, so a later price
+# drop into the budget can be detected (they are not reported until then).
+WATCH_MARGIN = 0.15
+
 DETAIL_FIELDS = {
     "Eşya Durumu": "esyali",
     "Bina Yaşı": "bina_yasi"
@@ -172,8 +176,11 @@ def parse_detail_page(html):
     return details
 
 
-def is_candidate(listing, profile):
-    """Price, room type and district checks; no page request needed."""
+def is_candidate(listing, profile, margin=0.0):
+    """
+    Price, room type and district checks; no page request needed.
+    margin=0.15 also accepts prices up to 15% above the budget maximum.
+    """
 
     price = listing.get("fiyat")
     budget = profile["budget"]
@@ -181,7 +188,7 @@ def is_candidate(listing, profile):
     if not isinstance(price, (int, float)) or isinstance(price, bool):
         return False
 
-    if not budget["min"] <= price <= budget["max"]:
+    if not budget["min"] <= price <= budget["max"] * (1 + margin):
         return False
 
     if normalize_room_type(listing.get("oda_sayisi")) != normalize_room_type(
@@ -194,10 +201,11 @@ def is_candidate(listing, profile):
     return normalize_text(listing.get("ilce")) in allowed
 
 
-def scrape(profile, fetcher, max_details=20, log=print):
+def scrape(profile, fetcher, max_details=30, log=print):
     """
     Scrape the first search page of every profile district and the
-    listing pages of matching candidates.
+    listing pages of matching candidates (within the budget first, then
+    those up to WATCH_MARGIN above it).
 
     Returns {"records": [...], "stopped": reason or None}.
     Records collected before a stop are kept.
@@ -220,11 +228,21 @@ def scrape(profile, fetcher, max_details=20, log=print):
             stopped = str(error)
             break
 
-        matches = [item for item in listings if is_candidate(item, profile)]
-        log(f"{district}: {len(listings)} listings, {len(matches)} candidates")
+        matches = [
+            item for item in listings
+            if is_candidate(item, profile, margin=WATCH_MARGIN)
+        ]
+        in_budget = sum(is_candidate(item, profile) for item in matches)
+        log(
+            f"{district}: {len(listings)} listings, {in_budget} candidates, "
+            f"{len(matches) - in_budget} watched above budget"
+        )
 
         known = {item["ilan_no"] for item in candidates}
         candidates.extend(m for m in matches if m["ilan_no"] not in known)
+
+    # Listing pages for in-budget candidates are opened first.
+    candidates.sort(key=lambda item: not is_candidate(item, profile))
 
     records = []
 

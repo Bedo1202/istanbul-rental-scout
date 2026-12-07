@@ -470,3 +470,27 @@ def test_polite_fetcher_module_is_guarded():
 
     with pytest.raises(AssertionError):
         polite_fetcher.urllib_transport(f"{BASE}/", "ua")
+
+
+def test_watched_listings_are_saved_but_opened_last():
+
+    site = FakeSite({
+        search_url("Kadikoy"): (200, search_page()),
+        search_url("Pendik"): (200, search_page(
+            ld_listing("4001", 44000),          # watched: above budget
+            ld_listing("4002", 46001),          # too far above: ignored
+            ld_listing("2001", 33250)           # in budget
+        )),
+        search_url("Uskudar"): (200, search_page()),
+        f"{BASE}/ilan/kiralik-daire-2001": (200, detail_page("Eşyalı", "5")),
+        f"{BASE}/ilan/kiralik-daire-4001": (200, detail_page("Eşyalı", "5")),
+    })
+
+    result = emlakjet.scrape(
+        PROFILE, fetcher_for(site), max_details=1, log=lambda s: None
+    )
+
+    assert [r["ilan_no"] for r in result["records"]] == ["2001", "4001"]
+    assert [u for u in site.requests if "/ilan/" in u] == [
+        f"{BASE}/ilan/kiralik-daire-2001"
+    ]
