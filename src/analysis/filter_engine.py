@@ -50,6 +50,15 @@ def evaluate_listing(listing, profile):
     elif not budget["min"] <= price <= budget["max"]:
         reasons.append("Price outside budget")
 
+    # Optional lower ceiling for listings known to be unfurnished.
+    elif (
+        listing.get("furnished") is not None
+        and not listing.get("furnished")
+        and budget.get("unfurnished_max") is not None
+        and price > budget["unfurnished_max"]
+    ):
+        reasons.append("Price outside budget for an unfurnished listing")
+
     # 2. District check
     district = listing.get("district")
 
@@ -76,12 +85,15 @@ def evaluate_listing(listing, profile):
         reasons.append("Room type does not match")
 
     # 4. Furnished check
+    # With "furnished_required": false the preference only affects the
+    # score (and the unfurnished budget), it no longer rejects listings.
     furnished = listing.get("furnished")
+    furnished_required = profile.get("furnished_required", True)
 
     if furnished is None:
         review_reasons.append("Furnished information missing")
 
-    elif bool(furnished) != profile["furnished"]:
+    elif furnished_required and bool(furnished) != profile["furnished"]:
         reasons.append("Furnished preference does not match")
 
     # 5. Metro distance check

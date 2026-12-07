@@ -4,9 +4,11 @@
   "listing_type": "rent",
   "rooms": "2+1",
   "furnished": true,
+  "furnished_required": false,
   "budget": {
     "min": 20000,
-    "max": 30000,
+    "max": 40000,
+    "unfurnished_max": 35000,
     "currency": "TRY"
   },
   "locations": [
@@ -26,6 +28,7 @@
     "location": 30,
     "transport": 20,
     "building": 10,
-    "listing_quality": 5
+    "listing_quality": 5,
+    "furnished": 15
   }
 }

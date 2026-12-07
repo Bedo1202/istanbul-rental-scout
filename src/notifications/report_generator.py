@@ -11,9 +11,22 @@ def format_value(value, suffix=""):
     return f"{value}{suffix}"
 
 
-def generate_report(scored_listings):
+def format_furnished(value):
+    """Show furnished status as Yes/No (stored as 1/0 in the database)."""
+
+    if value is None or value == "":
+        return "Unknown"
+
+    return "Yes" if value else "No"
+
+
+def generate_report(scored_listings, check_listings=()):
     """
     Generate a readable report from scored listings.
+
+    check_listings are shown in a separate section: they match the
+    profile except for information the source did not provide
+    (metro distance).
 
     Expected structure:
     [
@@ -39,14 +52,39 @@ def generate_report(scored_listings):
         f"Matching listings: {len(scored_listings)}"
     )
 
+    if check_listings:
+        report_lines.append(
+            f"Listings to check: {len(check_listings)}"
+        )
+
     report_lines.append("-" * 55)
 
-    if not scored_listings:
+    if not scored_listings and not check_listings:
         report_lines.append(
             "No matching listings found."
         )
 
         return "\n".join(report_lines)
+
+    _append_listings(report_lines, scored_listings)
+
+    if check_listings:
+        report_lines.append("")
+        report_lines.append(
+            "TO CHECK: matches everything, metro distance unknown"
+        )
+        report_lines.append("-" * 55)
+        _append_listings(report_lines, check_listings)
+
+    report_lines.append("")
+    report_lines.append("END OF REPORT")
+    report_lines.append("=" * 55)
+
+    return "\n".join(report_lines)
+
+
+def _append_listings(report_lines, scored_listings):
+    """Append scored listings, best first."""
 
     # Sort listings by score
     sorted_listings = sorted(
@@ -82,7 +120,7 @@ def generate_report(scored_listings):
         )
 
         report_lines.append(
-            f"Furnished: {format_value(listing.get('furnished'))}"
+            f"Furnished: {format_furnished(listing.get('furnished'))}"
         )
 
         report_lines.append(
@@ -106,9 +144,3 @@ def generate_report(scored_listings):
         )
 
         report_lines.append("-" * 55)
-
-    report_lines.append("")
-    report_lines.append("END OF REPORT")
-    report_lines.append("=" * 55)
-
-    return "\n".join(report_lines)

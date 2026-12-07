@@ -76,6 +76,31 @@ Accepted columns (English or Turkish name):
 
 See `data/sample_listings.json` and `data/sample_listings.csv` for examples.
 
+### Scraping listings
+
+```powershell
+python src/scrape.py emlakjet
+python src/main.py
+```
+
+`scrape.py` reads the first search page of every district in the search
+profile, opens the listing pages of results that already fit the budget,
+room type and district (for furnished status and building age), and writes
+them to `data/imports/emlakjet/`. The next `main.py` run imports them.
+
+The scraper is deliberately slow and stops instead of pushing through:
+
+- robots.txt is checked before every request; if it cannot be read, nothing
+  is requested.
+- One request every 8 seconds (`--delay`, minimum 5); at most 20 listing
+  pages per run (`--max-details`).
+- On HTTP 403/429/503 or a bot-check page it stops and exits with code 1.
+  It never retries, changes identity or solves challenges.
+- Seller names and phone numbers are not collected.
+
+emlakjet has no metro distance field, so scraped listings have no
+`metro_walking_minutes`.
+
 ### Trying it with sample data
 
 The bundled files in `data/` contain test listings. They are only ingested
@@ -106,11 +131,13 @@ Preferences live in `config/search_profile.json`:
 | Field | Meaning |
 |---|---|
 | `budget.min` / `budget.max` | Monthly rent range (TRY) |
+| `budget.unfurnished_max` | Optional lower maximum for unfurnished flats (e.g. 35000 while `max` is 40000) |
 | `locations` | Preferred districts. Turkish spellings are matched loosely: `Üsküdar`, `ÜSKÜDAR` and `Uskudar` are the same |
 | `rooms` | Room layout, e.g. `2+1` (`2 + 1` also matches) |
-| `furnished` | Whether the flat must be furnished |
+| `furnished` | Preferred furnished status |
+| `furnished_required` | `true` (default): other status is rejected. `false`: other status is allowed but gets half the furnished points |
 | `transport.maximum_walking_minutes` | Maximum walk to the metro |
-| `scoring` | Weights of the score criteria (price, location, transport, building, listing quality) |
+| `scoring` | Weights of the score criteria (price, location, transport, building, listing quality, furnished). Leave out `furnished` to not score it |
 
 ## How listings are evaluated
 
@@ -123,10 +150,15 @@ Preferences live in `config/search_profile.json`:
    - `MATCH`: meets every requirement
    - `REVIEW`: nothing violated, but information is missing
    - `REJECTED`: at least one requirement is violated
-3. **Scoring** ranks `MATCH` listings from 0 to 100. Missing optional data
-   (e.g. building age) is left out of the weighting instead of counting as
-   zero; `Data coverage` shows how much of the weight was available.
-4. **Duplicates** are prevented by the key (source, listing ID). Running
+3. **Scoring** ranks listings from 0 to 100. Missing optional data
+   (e.g. building age, metro distance) is left out of the weighting instead
+   of counting as zero; `Data coverage` shows how much of the weight was
+   available. With a `furnished` weight, a flat matching the furnished
+   preference gets 100 points for it and the other status 50.
+4. **Report** lists the `MATCH` listings, then a separate **TO CHECK**
+   section: `REVIEW` listings whose only missing information is the metro
+   distance (some sources, such as emlakjet, never provide it).
+5. **Duplicates** are prevented by the key (source, listing ID). Running
    ingestion again updates prices and records price history instead of
    adding rows.
 
@@ -154,6 +186,8 @@ data/                   sample listings; imports/ inbox and the local
                         database (both git-ignored)
 src/
   main.py               command-line entry point
+  scrape.py             scraper entry point (writes to data/imports/)
+  scrapers/             polite HTTP client and site scrapers
   collectors/           JSON and CSV readers
   processing/           normalizer (raw record → Listing)
   pipeline/             ingestion (collect → normalize → save), import inbox

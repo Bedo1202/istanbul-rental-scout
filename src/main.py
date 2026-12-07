@@ -250,6 +250,27 @@ def archive_imports(sources, summary, import_sources):
         print(f"{name}: moved to processed/")
 
 
+# The only filter reason that still puts a listing in the report's
+# "to check" section.
+METRO_UNKNOWN_REASON = "Metro distance information missing"
+
+
+def score_items(items, profile):
+    """Score filter results and sort them best first."""
+
+    scored = [
+        {
+            "listing": item["listing"],
+            "scoring": score_listing(item["listing"], profile)
+        }
+        for item in items
+    ]
+
+    scored.sort(key=lambda item: item["scoring"]["score"], reverse=True)
+
+    return scored
+
+
 def load_search_profile():
     """Load the user's search preferences."""
 
@@ -267,7 +288,7 @@ def load_search_profile():
 
 
 
-def process_notifications(scored_listings):
+def process_notifications(scored_listings, check_listings=()):
 
     print("\nNOTIFICATION SYSTEM")
     print("===================")
@@ -275,14 +296,18 @@ def process_notifications(scored_listings):
     new_listings = get_unnotified_listings(
         scored_listings
     )
+    new_check_listings = get_unnotified_listings(
+        list(check_listings)
+    )
 
     print(f"New listings: {len(new_listings)}")
+    print(f"New listings to check: {len(new_check_listings)}")
 
-    if not new_listings:
+    if not new_listings and not new_check_listings:
         print("No new listings to notify.")
         return
 
-    report = generate_report(new_listings)
+    report = generate_report(new_listings, new_check_listings)
 
     # DRY RUN: Do not send emails during testing
     print("\nDRY RUN MODE")
@@ -360,28 +385,18 @@ def main(argv=None):
     for status, items in results.items():
         print(f"{status}: {len(items)}")
 
-    # 4. Score matching listings
-    scored_listings = []
-
-    for item in results["MATCH"]:
-
-        listing = item["listing"]
-
-        scoring = score_listing(
-            listing,
-            profile
-        )
-
-        scored_listings.append({
-            "listing": listing,
-            "scoring": scoring
-        })
-
-    # 5. Sort listings by score
-    scored_listings.sort(
-        key=lambda item: item["scoring"]["score"],
-        reverse=True
+    # 4-5. Score matching listings, and listings that match except for
+    #      an unknown metro distance (some sources never provide it)
+    scored_listings = score_items(results["MATCH"], profile)
+    check_listings = score_items(
+        [
+            item for item in results["REVIEW"]
+            if item["reasons"] == [METRO_UNKNOWN_REASON]
+        ],
+        profile
     )
+
+    print(f"To check (metro distance unknown): {len(check_listings)}")
 
     print("\nRANKED LISTINGS")
     print("================")
@@ -412,7 +427,7 @@ def main(argv=None):
         print("--------------------")
 
     # 6. Process email notifications
-    process_notifications(scored_listings)
+    process_notifications(scored_listings, check_listings)
 
     print("\nSYSTEM COMPLETED")
     print("================")

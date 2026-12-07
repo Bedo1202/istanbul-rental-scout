@@ -68,6 +68,26 @@ def calculate_building_score(building_age):
     return clamp(score)
 
 
+# A home that does not match the furnished preference is worth half.
+FURNISHED_MISMATCH_SCORE = 50
+
+
+def calculate_furnished_score(furnished, profile):
+    """
+    100 if the listing matches the profile's furnished preference,
+    50 if it does not, None if unknown.
+    With "furnished": true an unfurnished home gets half the points.
+    """
+
+    if furnished is None:
+        return None
+
+    if bool(furnished) == profile.get("furnished", True):
+        return 100
+
+    return FURNISHED_MISMATCH_SCORE
+
+
 def calculate_listing_quality(listing):
     """Calculate completeness of listing information."""
 
@@ -98,20 +118,30 @@ def score_listing(listing, profile):
         "location": calculate_location_score(
             listing["district"], profile
         ),
-        "transport": calculate_transport_score(
-            listing["metro_walking_minutes"], profile
-        ),
+        "transport": None,
         "building": None,
         "listing_quality": calculate_listing_quality(listing)
     }
+
+    weights = profile["scoring"]
+
+    # Missing metro distance is left out, not scored as zero.
+    if listing.get("metro_walking_minutes") is not None:
+        scores["transport"] = calculate_transport_score(
+            listing["metro_walking_minutes"], profile
+        )
+
+    # Only scored when the profile gives it a weight.
+    if "furnished" in weights:
+        scores["furnished"] = calculate_furnished_score(
+            listing.get("furnished"), profile
+        )
 
     # Missing building age should not receive zero points.
     if listing.get("building_age") is not None:
         scores["building"] = calculate_building_score(
             listing["building_age"]
         )
-
-    weights = profile["scoring"]
 
     available_weight = sum(
         weights[key]
@@ -130,7 +160,8 @@ def score_listing(listing, profile):
 
     final_score = weighted_total / available_weight
 
-    coverage = available_weight
+    # Share of the total weight that could be scored, in percent.
+    coverage = available_weight / sum(weights[key] for key in scores) * 100
 
     return {
         "score": round(final_score, 2),
