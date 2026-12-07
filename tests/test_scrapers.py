@@ -218,8 +218,30 @@ def test_tests_cannot_reach_the_real_network():
 
 def test_search_url_uses_ascii_district_slug():
 
-    assert search_url("Üsküdar") == f"{BASE}/kiralik-daire/istanbul-uskudar/"
-    assert search_url("Kadikoy") == f"{BASE}/kiralik-daire/istanbul-kadikoy/"
+    assert search_url("Üsküdar") == f"{BASE}/kiralik-daire/istanbul-uskudar"
+    assert search_url("Kadikoy") == f"{BASE}/kiralik-daire/istanbul-kadikoy"
+
+
+@pytest.mark.parametrize("rooms, page, suffix", [
+    ("2+1", 1, "/2-1"),
+    ("2 + 1", 1, "/2-1"),
+    ("2+1", 3, "/2-1?sayfa=3"),
+    (None, 2, "?sayfa=2"),
+    ("stüdyo", 1, ""),          # unknown format: unfiltered page
+])
+def test_search_url_room_filter_and_page(rooms, page, suffix):
+
+    assert search_url("Pendik", rooms, page) == (
+        f"{BASE}/kiralik-daire/istanbul-pendik{suffix}"
+    )
+
+
+def test_has_next_page():
+
+    assert emlakjet.has_next_page(
+        '<link rel="next" href="https://www.emlakjet.com/x?sayfa=2"/>'
+    )
+    assert not emlakjet.has_next_page('<link rel="prev" href="/x"/>')
 
 
 def test_parse_search_page_extracts_listing_fields():
@@ -308,15 +330,15 @@ def test_is_candidate(changes, expected):
 
 def site_with_listings():
     return FakeSite({
-        search_url("Kadikoy"): (200, search_page(
+        search_url("Kadikoy", "2+1"): (200, search_page(
             ld_listing("1001", 80000, location="Moda Mahallesi, Kadıköy")
         )),
-        search_url("Pendik"): (200, search_page(
+        search_url("Pendik", "2+1"): (200, search_page(
             ld_listing("2001", 33250),
             ld_listing("2002", 30000, rooms="3+1"),
             ld_listing("2003", 38000)
         )),
-        search_url("Uskudar"): (200, search_page(
+        search_url("Uskudar", "2+1"): (200, search_page(
             ld_listing("3001", 39000, location="Burhaniye Mahallesi, Üsküdar")
         )),
         f"{BASE}/ilan/kiralik-daire-2001": (200, detail_page("Eşyalı", "5-10")),
@@ -353,9 +375,10 @@ def test_scrape_respects_detail_limit():
     )
 
     assert len([u for u in site.requests if "/ilan/" in u]) == 1
-    # Listings over the limit are still saved, without details.
-    assert [r["ilan_no"] for r in result["records"]] == ["2001", "2003", "3001"]
-    assert "esyali" not in result["records"][1]
+    # New listings over the limit are left for the next run, never
+    # saved without details.
+    assert [r["ilan_no"] for r in result["records"]] == ["2001"]
+    assert result["deferred"] == 2
 
 
 def test_scrape_stops_on_block_and_keeps_collected_records():
@@ -367,19 +390,79 @@ def test_scrape_stops_on_block_and_keeps_collected_records():
 
     assert "HTTP 429" in result["stopped"]
     assert [u for u in site.requests if "/ilan/" in u][-1].endswith("2003")
-    assert [r["ilan_no"] for r in result["records"]] == ["2001", "2003", "3001"]
+    assert [r["ilan_no"] for r in result["records"]] == ["2001"]
     assert result["records"][0]["esyali"] == "Eşyalı"
+    assert result["deferred"] == 2
+
+
+def test_known_listings_get_price_only_without_page_request():
+
+    site = site_with_listings()
+
+    result = emlakjet.scrape(
+        PROFILE, fetcher_for(site), known_ids={"2001", "3001"},
+        log=lambda s: None
+    )
+
+    assert [u for u in site.requests if "/ilan/" in u] == [
+        f"{BASE}/ilan/kiralik-daire-2003"
+    ]
+    records = {r["ilan_no"]: r for r in result["records"]}
+    assert set(records) == {"2001", "2003", "3001"}
+    assert records["2001"]["fiyat"] == 33250
+    assert "esyali" not in records["2001"]
+    assert records["2003"]["esyali"] == "Eşyasız"
+
+
+def test_follows_next_pages_up_to_limit():
+
+    def page(listing_id):
+        return search_page(ld_listing(listing_id, 33000)).replace(
+            "</head>", '<link rel="next" href="x"/></head>'
+        )
+
+    site = FakeSite({
+        search_url("Pendik", "2+1", 1): (200, page("5001")),
+        search_url("Pendik", "2+1", 2): (200, page("5002")),
+        search_url("Pendik", "2+1", 3): (200, page("5003")),
+    })
+    profile = dict(PROFILE, locations=["Pendik"])
+
+    result = emlakjet.scrape(
+        profile, fetcher_for(site), pages=2, known_ids={"5001", "5002"},
+        log=lambda s: None
+    )
+
+    assert search_url("Pendik", "2+1", 3) not in site.requests
+    assert [r["ilan_no"] for r in result["records"]] == ["5001", "5002"]
+
+
+def test_stops_paging_without_next_link_or_listings():
+
+    site = FakeSite({
+        search_url("Pendik", "2+1", 1): (200, search_page(
+            ld_listing("5001", 33000)
+        )),
+    })
+    profile = dict(PROFILE, locations=["Pendik"])
+
+    emlakjet.scrape(
+        profile, fetcher_for(site), pages=5, known_ids={"5001"},
+        log=lambda s: None
+    )
+
+    assert search_url("Pendik", "2+1", 2) not in site.requests
 
 
 def test_scrape_stops_on_blocked_search_page():
 
     site = site_with_listings()
-    site.pages[search_url("Pendik")] = (403, "")
+    site.pages[search_url("Pendik", "2+1")] = (403, "")
 
     result = emlakjet.scrape(PROFILE, fetcher_for(site), log=lambda s: None)
 
     assert "HTTP 403" in result["stopped"]
-    assert search_url("Uskudar") not in site.requests
+    assert search_url("Uskudar", "2+1") not in site.requests
     assert not any("/ilan/" in u for u in site.requests)
 
 
@@ -449,7 +532,7 @@ def test_scraped_listings_are_imported_by_main(scrape_env, capsys):
 def test_scrape_reports_stop_with_exit_code_1(scrape_env, capsys):
 
     site = site_with_listings()
-    site.pages[search_url("Kadikoy")] = (429, "")
+    site.pages[search_url("Kadikoy", "2+1")] = (429, "")
 
     exit_code = scrape.run(["emlakjet"], fetcher=fetcher_for(site))
 
@@ -475,13 +558,13 @@ def test_polite_fetcher_module_is_guarded():
 def test_watched_listings_are_saved_but_opened_last():
 
     site = FakeSite({
-        search_url("Kadikoy"): (200, search_page()),
-        search_url("Pendik"): (200, search_page(
+        search_url("Kadikoy", "2+1"): (200, search_page()),
+        search_url("Pendik", "2+1"): (200, search_page(
             ld_listing("4001", 44000),          # watched: above budget
             ld_listing("4002", 46001),          # too far above: ignored
             ld_listing("2001", 33250)           # in budget
         )),
-        search_url("Uskudar"): (200, search_page()),
+        search_url("Uskudar", "2+1"): (200, search_page()),
         f"{BASE}/ilan/kiralik-daire-2001": (200, detail_page("Eşyalı", "5")),
         f"{BASE}/ilan/kiralik-daire-4001": (200, detail_page("Eşyalı", "5")),
     })
@@ -490,7 +573,47 @@ def test_watched_listings_are_saved_but_opened_last():
         PROFILE, fetcher_for(site), max_details=1, log=lambda s: None
     )
 
-    assert [r["ilan_no"] for r in result["records"]] == ["2001", "4001"]
+    # In-budget listing first; the watched one waits for the next run.
+    assert [r["ilan_no"] for r in result["records"]] == ["2001"]
     assert [u for u in site.requests if "/ilan/" in u] == [
         f"{BASE}/ilan/kiralik-daire-2001"
     ]
+    assert result["deferred"] == 1
+
+    result = emlakjet.scrape(
+        PROFILE, fetcher_for(site), max_details=2, log=lambda s: None
+    )
+
+    assert [r["ilan_no"] for r in result["records"]] == ["2001", "4001"]
+
+
+def test_second_scrape_skips_known_listing_pages_and_keeps_details(
+    scrape_env
+):
+
+    assert scrape.run(["emlakjet"], fetcher=fetcher_for(site_with_listings())) == 0
+    assert main.main() == 0
+
+    # Next day: 2001 got cheaper, nothing else changed.
+    site = site_with_listings()
+    site.pages[search_url("Pendik", "2+1")] = (200, search_page(
+        ld_listing("2001", 32000),
+        ld_listing("2003", 38000)
+    ))
+
+    assert scrape.run(["emlakjet"], fetcher=fetcher_for(site)) == 0
+    assert not any("/ilan/" in u for u in site.requests)
+
+    assert main.main() == 0
+
+    connection = db_manager.get_connection()
+    try:
+        row = connection.execute(
+            "SELECT price, furnished, building_age FROM listings "
+            "WHERE source_listing_id = '2001'"
+        ).fetchone()
+    finally:
+        connection.close()
+
+    # Price updated, details from the first visit kept.
+    assert tuple(row) == (32000, 1, 5)

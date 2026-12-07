@@ -83,10 +83,18 @@ python src/scrape.py emlakjet
 python src/main.py
 ```
 
-`scrape.py` reads the first search page of every district in the search
-profile, opens the listing pages of results that already fit the budget,
-room type and district (for furnished status and building age), and writes
-them to `data/imports/emlakjet/`. The next `main.py` run imports them.
+`scrape.py` reads up to 3 search pages (`--pages`) per district in the
+search profile, already filtered by the profile's room type
+(`/kiralik-daire/istanbul-pendik/2-1?sayfa=2`). For results that fit the
+budget and district it opens the listing page (for furnished status and
+building age) and writes them to `data/imports/emlakjet/`. The next
+`main.py` run imports them.
+
+Listings already in the database are not opened again: their record only
+carries the current price, so price changes are still tracked and the
+stored details are kept. New listings beyond the per-run limit are left
+for the next run instead of being saved without details; a large backlog
+is worked off over several runs.
 
 Listings up to 15% above the budget are saved too (their pages are opened
 last), so a price drop into the budget can be detected. They are not

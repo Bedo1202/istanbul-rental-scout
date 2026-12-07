@@ -16,6 +16,7 @@ from datetime import datetime
 from pathlib import Path
 
 import main
+from database import db_manager
 from scrapers import emlakjet
 from scrapers.polite_fetcher import MIN_DELAY, PoliteFetcher
 
@@ -36,6 +37,12 @@ def parse_args(argv):
         type=int,
         default=30,
         help="Maximum listing pages opened per run (default 30)."
+    )
+    parser.add_argument(
+        "--pages",
+        type=int,
+        default=3,
+        help="Search pages per district (default 3)."
     )
     parser.add_argument(
         "--delay",
@@ -80,10 +87,16 @@ def run(argv=None, fetcher=None):
 
     print(f"Scraping {args.site} (one request every {fetcher.delay:g}s)...")
 
+    # Listings already stored need no listing page request.
+    db_manager.initialize_database()
+    known_ids = db_manager.get_source_listing_ids(module.SOURCE)
+
     result = module.scrape(
         profile,
         fetcher,
         max_details=max(args.max_details, 0),
+        pages=max(args.pages, 1),
+        known_ids=known_ids,
         log=lambda line: print(main.safe_text(line))
     )
 

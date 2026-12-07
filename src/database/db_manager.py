@@ -200,6 +200,23 @@ def get_all_listings():
         connection.close()
 
 
+def get_source_listing_ids(source):
+    """Return the listing numbers already stored for a source."""
+
+    connection = get_connection()
+
+    try:
+        cursor = connection.execute(
+            "SELECT source_listing_id FROM listings WHERE source = ?",
+            (source,)
+        )
+
+        return {row[0] for row in cursor.fetchall()}
+
+    finally:
+        connection.close()
+
+
 def get_price_history(listing_id):
     """Retrieve the price history of a listing."""
 

@@ -1,11 +1,13 @@
 """
 emlakjet.com rental listings scraper.
 
-Search pages (one per district) carry schema.org RealEstateListing
-data (JSON-LD): id, title, price, url, room type and location.
+Search pages (per district, filtered by room type in the URL, several
+pages each) carry schema.org RealEstateListing data (JSON-LD): id,
+title, price, url, room type and location.
 Furnished status and building age are only on the listing page, so a
-listing page is opened only for search results that already pass the
-price, room type and district checks of the search profile.
+listing page is opened only for NEW search results that already pass
+the price, room type and district checks of the search profile.
+Listings already in the database only get their price updated.
 
 Seller names and phone numbers are never read.
 Output records use the normalizer's Turkish field names.
@@ -42,12 +44,43 @@ DETAIL_FIELDS = {
 }
 
 
-def search_url(district):
-    """'Uskudar' / 'Üsküdar' -> .../kiralik-daire/istanbul-uskudar/"""
+ROOM_SLUG_PATTERN = re.compile(r"^\d+-\d+$")
+
+NEXT_PAGE_PATTERN = re.compile(r'<link[^>]*rel="next"', re.I)
+
+
+def room_slug(rooms):
+    """'2+1' / '2 + 1' -> '2-1'; None if the format is unknown."""
+
+    slug = normalize_room_type(rooms).replace("+", "-")
+
+    return slug if ROOM_SLUG_PATTERN.match(slug) else None
+
+
+def search_url(district, rooms=None, page=1):
+    """
+    ('Üsküdar', '2+1', 2) -> .../kiralik-daire/istanbul-uskudar/2-1?sayfa=2
+    Without a known room type the district page is used unfiltered.
+    """
 
     slug = re.sub(r"[^a-z0-9]+", "-", normalize_text(district)).strip("-")
+    url = f"{BASE_URL}/kiralik-daire/istanbul-{slug}"
 
-    return f"{BASE_URL}/kiralik-daire/istanbul-{slug}/"
+    rooms_part = room_slug(rooms) if rooms else None
+
+    if rooms_part:
+        url += f"/{rooms_part}"
+
+    if page > 1:
+        url += f"?sayfa={page}"
+
+    return url
+
+
+def has_next_page(html):
+    """True if the search page links to a next page."""
+
+    return bool(NEXT_PAGE_PATTERN.search(html))
 
 
 def _walk(node, found):
@@ -201,66 +234,104 @@ def is_candidate(listing, profile, margin=0.0):
     return normalize_text(listing.get("ilce")) in allowed
 
 
-def scrape(profile, fetcher, max_details=30, log=print):
+def scrape(
+    profile, fetcher, max_details=30, pages=3, known_ids=frozenset(),
+    log=print
+):
     """
-    Scrape the first search page of every profile district and the
-    listing pages of matching candidates (within the budget first, then
-    those up to WATCH_MARGIN above it).
+    Scrape up to `pages` search pages per profile district (filtered by
+    the profile's room type) and the listing pages of new candidates:
+    within the budget first, then those up to WATCH_MARGIN above it.
 
-    Returns {"records": [...], "stopped": reason or None}.
-    Records collected before a stop are kept.
+    known_ids: listing numbers already in the database. Their listing
+    page is not opened again; their record only carries the current
+    price (the database keeps the other fields).
+
+    New candidates whose listing page could not be opened (detail limit
+    reached or the site stopped us) are left out and picked up on a
+    later run, so no listing is saved without its details.
+
+    Returns {"records": [...], "stopped": reason or None, "deferred": n}.
     """
 
     candidates = []
     stopped = None
+    seen = set()
 
     for district in profile["locations"]:
-        url = search_url(district)
+
+        found = 0
+        matched = 0
+
+        for page in range(1, max(pages, 1) + 1):
+            url = search_url(district, profile.get("rooms"), page)
+
+            try:
+                html = fetcher.fetch(url)
+
+            except PageNotFound:
+                break
+
+            except ScrapeStopped as error:
+                stopped = str(error)
+                break
+
+            listings = parse_search_page(html)
+            found += len(listings)
+
+            for item in listings:
+                if (
+                    item["ilan_no"] not in seen
+                    and is_candidate(item, profile, margin=WATCH_MARGIN)
+                ):
+                    seen.add(item["ilan_no"])
+                    candidates.append(item)
+                    matched += 1
+
+            if not listings or not has_next_page(html):
+                break
+
+        log(f"{district}: {found} listings, {matched} candidates")
+
+        if stopped:
+            break
+
+    known = [item for item in candidates if item["ilan_no"] in known_ids]
+    new = [item for item in candidates if item["ilan_no"] not in known_ids]
+
+    # Listing pages for in-budget candidates are opened first.
+    new.sort(key=lambda item: not is_candidate(item, profile))
+
+    records = list(known)
+    deferred = 0
+    opened = 0
+
+    for listing in new:
+
+        if stopped is not None or opened >= max_details:
+            deferred += 1
+            continue
+
+        opened += 1
 
         try:
-            listings = parse_search_page(fetcher.fetch(url))
+            listing.update(parse_detail_page(fetcher.fetch(listing["url"])))
 
         except PageNotFound:
-            log(f"{district}: search page not found, skipped")
+            log(f"{listing['ilan_no']}: listing removed, skipped")
             continue
 
         except ScrapeStopped as error:
             stopped = str(error)
-            break
+            deferred += 1
+            continue
 
-        matches = [
-            item for item in listings
-            if is_candidate(item, profile, margin=WATCH_MARGIN)
-        ]
-        in_budget = sum(is_candidate(item, profile) for item in matches)
-        log(
-            f"{district}: {len(listings)} listings, {in_budget} candidates, "
-            f"{len(matches) - in_budget} watched above budget"
-        )
-
-        known = {item["ilan_no"] for item in candidates}
-        candidates.extend(m for m in matches if m["ilan_no"] not in known)
-
-    # Listing pages for in-budget candidates are opened first.
-    candidates.sort(key=lambda item: not is_candidate(item, profile))
-
-    records = []
-
-    for listing in candidates:
-
-        if stopped is None and len(records) < max_details:
-            try:
-                listing.update(parse_detail_page(fetcher.fetch(listing["url"])))
-
-            except PageNotFound:
-                log(f"{listing['ilan_no']}: listing removed, skipped")
-                continue
-
-            except ScrapeStopped as error:
-                stopped = str(error)
-
-        # Over the detail limit or after a stop the listing is still
-        # saved; it is evaluated as REVIEW (furnished unknown).
         records.append(listing)
 
-    return {"records": records, "stopped": stopped}
+    log(
+        f"Known listings (price check only): {len(known)} | "
+        f"new with details: {len(records) - len(known)} | "
+        f"left for next run: {deferred}"
+    )
+
+    return {"records": records, "stopped": stopped, "deferred": deferred}
