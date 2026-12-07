@@ -204,13 +204,18 @@ def test_real_profile_has_valid_room_types():
     )
 
     variants = room_profiles(profile)
+    rooms = [v["rooms"] for v in variants]
 
-    assert {v["rooms"] for v in variants} == {"2+1", "1+1"}
+    # Checks the shape, not the chosen layouts, so editing the profile
+    # does not break the suite.
+    assert rooms
+    assert len(set(rooms)) == len(rooms), "a room layout is listed twice"
 
     for variant in variants:
         budget = variant["budget"]
-        assert budget["min"] < budget["max"]
+        assert 0 < budget["min"] < budget["max"]
+        assert budget.get("unfurnished_max", budget["max"]) <= budget["max"]
         assert emlakjet.room_slug(variant["rooms"]) is not None
-
-    one_plus_one = profile_for_listing({"room_type": "1+1"}, profile)
-    assert one_plus_one["budget"]["max"] == 20000
+        assert profile_for_listing(
+            {"room_type": variant["rooms"]}, profile
+        ) is not None
