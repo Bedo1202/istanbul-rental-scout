@@ -38,7 +38,7 @@
   "scoring": {
     "price": 35,
     "location": 30,
-    "transport": 20,
+    "transport": 35,
     "building": 10,
     "listing_quality": 5,
     "furnished": 15
