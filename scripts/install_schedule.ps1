@@ -4,6 +4,8 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\install_schedule.ps1 -Time 09:00
 #   powershell -ExecutionPolicy Bypass -File scripts\install_schedule.ps1 -Remove
 #
+# Masaüstüne "Kiralık İlan Paneli" kısayolunu da ekler (-Remove siler).
+#
 # Görev yalnızca siz oturum açmışken çalışır (bildirim gösterebilmek için).
 # Bilgisayar saatinde kapalıysa açıldığında ilk fırsatta çalışır.
 
@@ -16,9 +18,15 @@ $ErrorActionPreference = 'Stop'
 
 $taskName = 'IstanbulRentalScout'
 
+$shortcut = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Kiralık İlan Paneli.lnk'
+
 if ($Remove) {
     Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
     Write-Output "Görev kaldırıldı: $taskName"
+    if (Test-Path $shortcut) {
+        Remove-Item $shortcut
+        Write-Output "Kısayol silindi: $shortcut"
+    }
     exit 0
 }
 
@@ -56,3 +64,14 @@ $info = $task | Get-ScheduledTaskInfo
 Write-Output "Görev kaydedildi: $taskName"
 Write-Output "Her gün saat $Time"
 Write-Output "Sonraki çalışma: $($info.NextRunTime)"
+
+# Panel (data\reports\panel.html) is rebuilt by every daily run.
+$panel = Join-Path $root 'data\reports\panel.html'
+$link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
+$link.TargetPath = $panel
+$link.Description = 'Istanbul Rental Scout: tüm ilanlar'
+$link.Save()
+Write-Output "Masaüstü kısayolu: $shortcut"
+if (-not (Test-Path $panel)) {
+    Write-Output 'Panel ilk akşam çalışmasından sonra oluşacak (ya da: python src\build_panel.py).'
+}

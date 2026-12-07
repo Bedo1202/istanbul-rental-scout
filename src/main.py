@@ -9,6 +9,7 @@ from pathlib import Path
 from analysis.filter_engine import filter_listings
 from analysis.scoring_engine import score_listing
 from analysis.duplicates import collapse_duplicates
+from notifications.panel import write_panel
 
 from collectors.csv_collector import CSVCollector
 from collectors.json_collector import JSONCollector
@@ -626,6 +627,15 @@ def main(argv=None):
         write_report=args.write_report,
         send=args.send_email
     )
+
+    # 7. Listing panel (all listings still on the site). After the
+    #    report: a panel problem never stops the report or the email.
+    if args.write_report:
+        try:
+            path = write_panel(listings, profile, REPORTS_DIR)
+            print(f"Panel written: {path}")
+        except Exception as error:      # noqa: BLE001
+            print(f"PANEL_FAILED: {type(error).__name__}: {error}")
 
     print("\nSYSTEM COMPLETED")
     print("================")

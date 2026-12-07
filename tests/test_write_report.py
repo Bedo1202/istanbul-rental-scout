@@ -133,7 +133,8 @@ def test_no_file_without_new_listings(env):
 
     assert main.main(["--write-report"]) == 0
 
-    assert not env.exists() or not list(env.iterdir())
+    # No report; only the panel (always refreshed) is written.
+    assert [p.name for p in env.iterdir()] == ["panel.html"]
 
 
 def test_failed_write_does_not_mark_listings(env, monkeypatch):

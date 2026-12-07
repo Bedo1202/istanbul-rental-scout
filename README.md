@@ -255,6 +255,28 @@ that was already reported becomes cheaper, it appears once in a
 (`36000 TL (was 38000 TL, -2000 TL)`). A further drop is reported again.
 A new listing that dropped shows the same note next to its price.
 
+## Listing panel
+
+The report only shows what is new. The panel, `data/reports/panel.html`,
+shows every listing still on the site (seen in the last 14 days) in three
+tabs: **Uygun** (suitable), **Kontrol et** (metro or other information
+missing) and **Elenen** (rejected, with the reason). It has filters
+(district, rooms, maximum price and metro minutes, new in the last 24
+hours, price dropped, furnished only), sorting by score, price, metro
+time or date, and per listing the price history, first/last seen, when
+it was reported and re-posted copies.
+
+Every daily run rebuilds it; the schedule installer puts a
+"Kiralık İlan Paneli" shortcut on the desktop. To rebuild it by hand
+(nothing is imported or reported):
+
+```powershell
+python src/build_panel.py
+```
+
+It is a single file that loads nothing from the internet; the data is
+embedded in it and stays on this computer.
+
 ## Daily automatic run (Windows)
 
 ```powershell
