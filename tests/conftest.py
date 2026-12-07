@@ -24,6 +24,7 @@ def isolate_database(tmp_path, monkeypatch):
 
     # Never read or move the user's real import files.
     monkeypatch.setattr(main, "IMPORTS_DIR", tmp_path / "guard_imports")
+    monkeypatch.setattr(main, "REPORTS_DIR", tmp_path / "guard_reports")
 
     # Never send a request to a real website.
     def no_network(url, user_agent, timeout=20):

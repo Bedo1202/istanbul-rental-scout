@@ -167,9 +167,34 @@ Preferences live in `config/search_profile.json`:
 
 ## Notifications
 
-Email delivery is currently in **dry-run mode**: the report is printed, no
-email is sent and nothing is marked as notified. SMTP settings are described
-in `.env.example`; never commit a real `.env` file.
+Email delivery is currently in **dry-run mode**: no email is sent. SMTP
+settings are described in `.env.example`; never commit a real `.env` file.
+
+- `python src/main.py` prints the report and marks nothing as notified, so
+  the same listings appear on every run.
+- `python src/main.py --write-report` writes new listings to
+  `data/reports/rapor-<date-time>.txt` (first line: a short summary) and
+  marks them as reported, so each listing is reported once. No file is
+  written when there is nothing new.
+
+## Daily automatic run (Windows)
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\install_schedule.ps1            # every day at 20:00
+powershell -ExecutionPolicy Bypass -File scripts\install_schedule.ps1 -Time 09:00
+powershell -ExecutionPolicy Bypass -File scripts\install_schedule.ps1 -Remove
+```
+
+The task `IstanbulRentalScout` runs `scripts\run_daily.ps1`: scrape
+emlakjet, then `main.py --write-report`. When a new report is written, a
+Windows notification appears; clicking it opens the report. Problems
+(scraper stopped by the site, evaluation failed) also show a notification.
+Everything is logged to `data\logs\run-<date>.log` (kept 60 days).
+
+The task runs only while you are logged on, and catches up after the
+computer was off. It runs the code in the project folder as it is, so keep
+the folder on a branch that contains `scripts\` (for example `main`).
+`data/reports/` and `data/logs/` are git-ignored.
 
 ## Tests
 

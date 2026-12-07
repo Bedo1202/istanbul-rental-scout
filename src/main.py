@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from analysis.filter_engine import filter_listings
@@ -35,6 +36,9 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 # Fixed data sources ingested during normal execution, in addition to
 # the files waiting in IMPORTS_DIR. Fixed source files are never moved.
 DATA_SOURCES = []
+
+# Report files written with --write-report (scheduled runs).
+REPORTS_DIR = PROJECT_ROOT / "data" / "reports"
 
 # Manual import inbox: IMPORTS_DIR/<website>/<export>.json or .csv
 # See pipeline/imports.py.
@@ -116,6 +120,16 @@ def parse_args(argv):
             "Ingest the bundled sample files instead of the configured "
             "sources. Requires RENTAL_SCOUT_DB_PATH to point to a "
             "non-default database."
+        )
+    )
+
+    parser.add_argument(
+        "--write-report",
+        action="store_true",
+        help=(
+            "Write new listings to a report file in data/reports/ and "
+            "mark them as reported, so they are not reported again. "
+            "Used by the scheduled daily run. No email is sent."
         )
     )
 
@@ -292,7 +306,39 @@ def load_search_profile():
 
 
 
-def process_notifications(scored_listings, check_listings=()):
+def write_report_file(report, now=None):
+    """
+    Write the report to REPORTS_DIR and return its path.
+
+    The first line of the file is a short summary that the daily
+    runner shows in the Windows notification.
+    """
+
+    now = now or datetime.now()
+    folder = Path(REPORTS_DIR)
+    folder.mkdir(parents=True, exist_ok=True)
+
+    stem = f"rapor-{now.strftime('%Y-%m-%d-%H%M%S')}"
+    target = folder / f"{stem}.txt"
+    counter = 2
+
+    # Never overwrite an earlier report written in the same second.
+    while target.exists():
+        target = folder / f"{stem}-{counter}.txt"
+        counter += 1
+
+    partial = target.with_name(target.name + ".part")
+
+    # utf-8-sig so Notepad shows Turkish characters correctly.
+    partial.write_text(report, encoding="utf-8-sig")
+    os.replace(partial, target)
+
+    return target
+
+
+def process_notifications(
+    scored_listings, check_listings=(), write_report=False
+):
 
     print("\nNOTIFICATION SYSTEM")
     print("===================")
@@ -312,6 +358,21 @@ def process_notifications(scored_listings, check_listings=()):
         return
 
     report = generate_report(new_listings, new_check_listings)
+
+    if write_report:
+        summary = (
+            f"{len(new_listings)} new matching listings, "
+            f"{len(new_check_listings)} new listings to check"
+        )
+        path = write_report_file(f"{summary}\n\n{report}")
+
+        # Only after the file exists: a failed write raises above and
+        # the listings are reported again next run.
+        mark_listings_notified(new_listings + new_check_listings)
+
+        print(f"Report written: {path}")
+        print(f"REPORT_SUMMARY: {summary}")
+        return path
 
     # DRY RUN: Do not send emails during testing
     print("\nDRY RUN MODE")
@@ -340,6 +401,14 @@ def main(argv=None):
 
     print("ISTANBUL RENTAL SCOUT")
     print("=====================")
+
+    if args.use_sample_data and args.write_report:
+        print(
+            "\nERROR: --write-report cannot be combined with "
+            "--use-sample-data (sample listings must not reach the "
+            "report folder)."
+        )
+        return 2
 
     if args.use_sample_data:
 
@@ -431,7 +500,9 @@ def main(argv=None):
         print("--------------------")
 
     # 6. Process email notifications
-    process_notifications(scored_listings, check_listings)
+    process_notifications(
+        scored_listings, check_listings, write_report=args.write_report
+    )
 
     print("\nSYSTEM COMPLETED")
     print("================")

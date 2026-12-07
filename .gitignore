@@ -5,3 +5,5 @@ __pycache__/
 data/*.db
 .vscode/
 data/imports/
+data/reports/
+data/logs/
