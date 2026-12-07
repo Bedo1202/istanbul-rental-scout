@@ -230,3 +230,34 @@ def test_scoring_weights_are_unchanged(profile):
 
     assert result["score"] == round(expected, 2)
     assert result["coverage"] == 100
+
+
+@pytest.mark.parametrize("minutes, expected", [
+    (0, 100.0), (10, 100.0), (15, 66.67), (20, 33.33), (25, 0.0), (30, 0.0),
+])
+def test_transport_score_full_up_to_preferred_walk(minutes, expected):
+
+    profile = {"transport": {
+        "preferred_walking_minutes": 10, "maximum_walking_minutes": 25
+    }}
+
+    assert calculate_transport_score(minutes, profile) == pytest.approx(
+        expected, abs=0.01
+    )
+
+
+def test_transport_score_without_preferred_walk_is_unchanged():
+
+    profile = {"transport": {"maximum_walking_minutes": 15}}
+
+    assert calculate_transport_score(5, profile) == pytest.approx(66.67, abs=0.01)
+
+
+def test_preferred_walk_not_below_maximum_still_scores():
+
+    profile = {"transport": {
+        "preferred_walking_minutes": 30, "maximum_walking_minutes": 25
+    }}
+
+    assert calculate_transport_score(24, profile) == 100.0
+    assert calculate_transport_score(25, profile) == 0.0

@@ -387,8 +387,23 @@ def scrape(
     known = [item for item in candidates if item["ilan_no"] in known_ids]
     new = [item for item in candidates if item["ilan_no"] not in known_ids]
 
-    # Listing pages for in-budget candidates are opened first.
-    new.sort(key=lambda item: item["ilan_no"] not in in_budget)
+    # Listing pages for in-budget candidates are opened first, and the
+    # room types take turns (2+1, 3+1, 2+1, ...), so a large backlog of
+    # one room type cannot keep the others waiting for days.
+    turn = {}
+    taken = {}
+
+    for item in new:
+        group = (
+            item["ilan_no"] not in in_budget,
+            normalize_room_type(item.get("oda_sayisi")),
+        )
+        turn[item["ilan_no"]] = taken.get(group, 0)
+        taken[group] = turn[item["ilan_no"]] + 1
+
+    new.sort(key=lambda item: (
+        item["ilan_no"] not in in_budget, turn[item["ilan_no"]]
+    ))
 
     records = list(known)
     deferred = 0

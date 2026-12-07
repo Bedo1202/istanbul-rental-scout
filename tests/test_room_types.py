@@ -219,3 +219,35 @@ def test_real_profile_has_valid_room_types():
         assert profile_for_listing(
             {"room_type": variant["rooms"]}, profile
         ) is not None
+
+
+def test_room_types_take_turns_for_listing_pages():
+
+    # Many 2+1 candidates and one 3+1: with room for two listing pages,
+    # the 3+1 still gets one instead of waiting behind every 2+1.
+    pages = {
+        f"{BASE}/robots.txt": (200, "User-Agent: *\nAllow: /\n"),
+        search_url("Pendik", "2+1"): (200, page(*[
+            ld(str(2000 + n), 30000, "2+1") for n in range(5)
+        ])),
+        search_url("Pendik", "3+1"): (200, page(ld("3001", 40000, "3+1"))),
+    }
+    for listing_id in [str(2000 + n) for n in range(5)] + ["3001"]:
+        pages[f"{BASE}/ilan/daire-{listing_id}"] = (200, DETAIL)
+
+    profile = dict(PROFILE, room_types=[
+        {"rooms": "2+1", "budget": {"min": 20000, "max": 40000}},
+        {"rooms": "3+1", "budget": {"min": 20000, "max": 45000}},
+    ])
+    requests = []
+
+    def transport(url, user_agent, timeout=20):
+        requests.append(url)
+        return pages.get(url, (404, ""))
+
+    fetcher = PoliteFetcher(BASE, transport=transport, sleep=lambda s: None)
+
+    result = emlakjet.scrape(profile, fetcher, max_details=2, log=lambda s: None)
+
+    assert sorted(r["ilan_no"] for r in result["records"]) == ["2000", "3001"]
+    assert result["deferred"] == 4

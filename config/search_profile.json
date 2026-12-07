@@ -33,7 +33,7 @@
   "transport": {
     "type": "metro",
     "preferred_walking_minutes": 10,
-    "maximum_walking_minutes": 15
+    "maximum_walking_minutes": 25
   },
   "scoring": {
     "price": 35,

@@ -46,14 +46,28 @@ def calculate_location_score(district, profile):
 
 
 def calculate_transport_score(minutes, profile):
-    """Calculate score based on metro walking time."""
+    """
+    Score the metro walking time: 100 up to the preferred walk, falling
+    linearly to 0 at the maximum. Without a preferred walk the scale
+    starts at 0 minutes.
 
-    maximum = profile["transport"]["maximum_walking_minutes"]
+    E.g. preferred 10, maximum 25: 10 min -> 100, 15 -> 66.7, 25 -> 0.
+    """
+
+    transport = profile["transport"]
+    maximum = transport["maximum_walking_minutes"]
+    preferred = transport.get("preferred_walking_minutes") or 0
 
     if maximum <= 0:
         raise ValueError("Maximum metro walking time must be positive.")
 
-    score = ((maximum - minutes) / maximum) * 100
+    # A preferred walk at or above the maximum would leave no scale.
+    preferred = min(max(preferred, 0), maximum - 1) if maximum > 1 else 0
+
+    if minutes <= preferred:
+        return 100.0
+
+    score = ((maximum - minutes) / (maximum - preferred)) * 100
 
     return clamp(score)
 

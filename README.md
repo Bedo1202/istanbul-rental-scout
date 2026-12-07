@@ -187,7 +187,8 @@ Preferences live in `config/search_profile.json`:
 | `locations` | Preferred districts. Turkish spellings are matched loosely: `Üsküdar`, `ÜSKÜDAR` and `Uskudar` are the same |
 | `furnished` | Preferred furnished status |
 | `furnished_required` | `true` (default): other status is rejected. `false`: other status is allowed but gets half the furnished points |
-| `transport.maximum_walking_minutes` | Maximum walk to the metro |
+| `transport.maximum_walking_minutes` | Maximum walk to the metro (25); longer walks are rejected |
+| `transport.preferred_walking_minutes` | Walks up to this (10) get full transport points; the points fall to 0 at the maximum |
 | `scoring` | Weights of the score criteria (price, location, transport, building, listing quality, furnished). Leave out `furnished` to not score it |
 
 ```json
