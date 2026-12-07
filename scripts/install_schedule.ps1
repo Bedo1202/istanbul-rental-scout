@@ -25,9 +25,11 @@ if ($Remove) {
 $root = Split-Path -Parent $PSScriptRoot
 $runner = Join-Path $PSScriptRoot 'run_daily.ps1'
 
+# conhost --headless starts PowerShell without any console window
+# (-WindowStyle Hidden still flashed a window for a moment).
 $action = New-ScheduledTaskAction `
-    -Execute 'powershell.exe' `
-    -Argument "-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$runner`"" `
+    -Execute 'conhost.exe' `
+    -Argument "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$runner`"" `
     -WorkingDirectory $root
 
 $trigger = New-ScheduledTaskTrigger -Daily -At $Time

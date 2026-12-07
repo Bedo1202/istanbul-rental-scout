@@ -95,8 +95,14 @@ and writes them to `data/imports/emlakjet/`. The next `main.py` run imports
 them.
 
 Listings already in the database are not opened again: their record only
-carries the current price, so price changes are still tracked and the
-stored details are kept. New listings beyond the per-run limit are left
+carries what the search page shows (price, title, location), so price
+changes are still tracked; details missing from it (furnished status,
+building age) keep their stored value.
+
+Every import records when a listing was last seen. A listing not seen for
+14 days has probably been removed from the site and is no longer
+evaluated; if it shows up again (e.g. its price fell back into range), it
+is evaluated again. New listings beyond the per-run limit are left
 for the next run instead of being saved without details; a large backlog
 is worked off over several runs.
 
@@ -265,7 +271,9 @@ evaluation failed) also show a notification.
 Everything is logged to `data\logs\run-<date>.log` (kept 60 days).
 
 The task runs only while you are logged on, and catches up after the
-computer was off. It runs the code in the project folder as it is, so keep
+computer was off. It starts without a console window (`conhost --headless`);
+after updating the project, run the install command again to apply
+changes to the task. It runs the code in the project folder as it is, so keep
 the folder on a branch that contains `scripts\` (for example `main`).
 `data/reports/` and `data/logs/` are git-ignored.
 
