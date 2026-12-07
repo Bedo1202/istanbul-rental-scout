@@ -7,6 +7,7 @@ from pathlib import Path
 
 from analysis.filter_engine import filter_listings
 from analysis.scoring_engine import score_listing
+from analysis.duplicates import collapse_duplicates
 
 from collectors.csv_collector import CSVCollector
 from collectors.json_collector import JSONCollector
@@ -256,7 +257,10 @@ METRO_UNKNOWN_REASON = "Metro distance information missing"
 
 
 def score_items(items, profile):
-    """Score filter results and sort them best first."""
+    """
+    Score filter results, sort them best first and show re-posted
+    copies of the same flat once.
+    """
 
     scored = [
         {
@@ -268,7 +272,7 @@ def score_items(items, profile):
 
     scored.sort(key=lambda item: item["scoring"]["score"], reverse=True)
 
-    return scored
+    return collapse_duplicates(scored)
 
 
 def load_search_profile():

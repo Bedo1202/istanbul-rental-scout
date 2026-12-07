@@ -143,4 +143,10 @@ def _append_listings(report_lines, scored_listings):
             f"URL: {format_value(listing.get('listing_url'))}"
         )
 
+        # Same flat published again under another listing ID.
+        for duplicate in item.get("duplicates", []):
+            report_lines.append(
+                f"Also listed as: {format_value(duplicate.get('listing_url'))}"
+            )
+
         report_lines.append("-" * 55)

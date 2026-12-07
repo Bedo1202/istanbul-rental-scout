@@ -158,6 +158,9 @@ Preferences live in `config/search_profile.json`:
 4. **Report** lists the `MATCH` listings, then a separate **TO CHECK**
    section: `REVIEW` listings whose only missing information is the metro
    distance (some sources, such as emlakjet, never provide it).
+   A flat re-posted under another listing ID (same source, title, price,
+   district, neighborhood and room type) is shown once, with the other
+   copies as `Also listed as:` links. Both rows stay in the database.
 5. **Duplicates** are prevented by the key (source, listing ID). Running
    ingestion again updates prices and records price history instead of
    adding rows.
