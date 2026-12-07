@@ -284,6 +284,11 @@ def archive_imports(sources, summary, import_sources):
         print(f"{name}: moved to processed/")
 
 
+# Listings not seen in any import for this many days are probably
+# removed from the site: they are no longer evaluated. A listing seen
+# again (e.g. its price fell back into range) is evaluated again.
+STALE_AFTER_DAYS = 14
+
 # The only filter reason that still puts a listing in the report's
 # "to check" section.
 METRO_UNKNOWN_REASON = "Metro distance information missing"
@@ -390,6 +395,16 @@ def email_report(summary, text_report, html_report):
     return bool(sent)
 
 
+def with_copies(items):
+    """The items followed by their collapsed duplicate copies."""
+
+    return list(items) + [
+        {"listing": copy}
+        for item in items
+        for copy in item.get("duplicates", [])
+    ]
+
+
 def process_notifications(
     scored_listings, check_listings=(), write_report=False,
     send=False
@@ -447,7 +462,9 @@ def process_notifications(
 
         # Only after the files exist (and the email was sent): a failure
         # above leaves everything to be reported again next run.
-        mark_listings_notified(new_listings + new_check_listings)
+        # Copies shown as "Also listed as" count as notified too, so a
+        # copy is not reported as new if the kept listing disappears.
+        mark_listings_notified(with_copies(new_listings + new_check_listings))
 
         # A new listing that already shows a drop ("was 44000 TL") must
         # not be reported again as a PRICE DROP on the next run.
@@ -535,10 +552,17 @@ def main(argv=None):
     # 1. Load search profile
     profile = load_search_profile()
 
-    # 2. Retrieve listings from database
-    listings = get_all_listings()
+    # 2. Retrieve listings from database (those still on the site)
+    listings = get_all_listings(seen_within_days=STALE_AFTER_DAYS)
+    stored = len(get_all_listings())
 
     print(f"\nTotal listings: {len(listings)}")
+
+    if stored > len(listings):
+        print(
+            f"Not seen for {STALE_AFTER_DAYS}+ days (probably removed): "
+            f"{stored - len(listings)}"
+        )
 
     # 3. Filter listings
     results = filter_listings(

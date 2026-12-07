@@ -25,7 +25,7 @@ from processing.normalizer import LISTING_ID_FIELDS, normalize_listing
 # Same field names as the normalizer uses (single definition there).
 ID_FIELDS = LISTING_ID_FIELDS
 
-SAVE_RESULTS = ("inserted", "price_updated", "unchanged")
+SAVE_RESULTS = ("inserted", "price_updated", "details_updated", "unchanged")
 
 COUNTER_KEYS = SAVE_RESULTS + ("invalid", "failed")
 

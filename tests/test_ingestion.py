@@ -446,6 +446,9 @@ def test_integer_and_float_ids_are_the_same_listing(test_database):
     third = ingest_records([make_record("1001")], "json_import")
 
     assert first["counts"]["inserted"] == 1
-    assert second["counts"]["unchanged"] == 1
-    assert third["counts"]["unchanged"] == 1
+    # Same listing: no new row. (The title "Test 1001.0" differs, so the
+    # second record updates the stored details.)
+    assert second["counts"]["inserted"] == 0
+    assert second["counts"]["details_updated"] == 1
+    assert third["counts"]["inserted"] == 0
     assert len(db_manager.get_all_listings()) == 1

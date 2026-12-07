@@ -24,6 +24,19 @@ def resolve_db_path():
 
 DB_PATH = resolve_db_path()
 
+# Columns added after the first release, created in older databases.
+ADDED_COLUMNS = {
+    "nearest_station": "TEXT",
+    "last_seen_at": "TIMESTAMP",
+}
+
+# Fields of a stored listing that a newer record may update. A missing
+# value (None) in the newer record never clears a stored one.
+UPDATABLE_FIELDS = (
+    "title", "district", "neighborhood", "room_type", "furnished",
+    "building_age", "listing_url",
+)
+
 
 def get_connection():
     """Create a connection to the SQLite database."""
@@ -59,6 +72,7 @@ def initialize_database():
                 nearest_station TEXT,
                 listing_url TEXT NOT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                last_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 UNIQUE(source, source_listing_id)
             )
         """)
@@ -69,10 +83,17 @@ def initialize_database():
             for row in connection.execute("PRAGMA table_info(listings)")
         }
 
-        if "nearest_station" not in columns:
-            connection.execute(
-                "ALTER TABLE listings ADD COLUMN nearest_station TEXT"
-            )
+        for column, column_type in ADDED_COLUMNS.items():
+            if column not in columns:
+                connection.execute(
+                    f"ALTER TABLE listings ADD COLUMN {column} {column_type}"
+                )
+
+        # Listings stored before last_seen_at existed: seen when created.
+        connection.execute("""
+            UPDATE listings SET last_seen_at = created_at
+            WHERE last_seen_at IS NULL
+        """)
 
         connection.execute("""
             CREATE TABLE IF NOT EXISTS price_history (
@@ -97,16 +118,21 @@ def save_listing(listing):
     Insert a new listing or update an existing listing.
     Record price changes in price_history.
 
-    For an existing listing only the price is updated, and a missing
-    metro walking time (with its station) is filled in; other stored
-    details are kept.
+    For an existing listing the price and the details the record
+    carries (title, furnished status, ...) are updated; fields missing
+    from the record keep their stored value. A missing metro walking
+    time (with its station) is filled in, never overwritten. Every save
+    records the listing as seen now (last_seen_at).
+
+    Returns "inserted", "price_updated", "details_updated" or
+    "unchanged".
     """
 
     connection = get_connection()
 
     try:
         existing = connection.execute("""
-            SELECT id, price
+            SELECT *
             FROM listings
             WHERE source = ? AND source_listing_id = ?
         """, (
@@ -187,6 +213,20 @@ def save_listing(listing):
                 listing_id
             ))
 
+        connection.execute("""
+            UPDATE listings SET last_seen_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+        """, (listing_id,))
+
+        changes = changed_details(existing, listing)
+
+        for field, value in changes.items():
+            # Field names come from UPDATABLE_FIELDS, never from input.
+            connection.execute(
+                f"UPDATE listings SET {field} = ? WHERE id = ?",
+                (value, listing_id)
+            )
+
         # Check for price change
         if listing.price != old_price:
 
@@ -205,23 +245,50 @@ def save_listing(listing):
             return "price_updated"
 
         connection.commit()
-        return "unchanged"
+        return "details_updated" if changes else "unchanged"
 
     finally:
         connection.close()
 
 
-def get_all_listings():
-    """Retrieve all saved listings."""
+def changed_details(stored, listing):
+    """
+    {field: new value} for the details of `listing` that differ from the
+    stored row. Missing values (None) are not changes.
+    """
+
+    changes = {}
+
+    for field in UPDATABLE_FIELDS:
+        value = getattr(listing, field, None)
+
+        if value is None:
+            continue
+
+        if value != stored[field]:
+            changes[field] = value
+
+    return changes
+
+
+def get_all_listings(seen_within_days=None):
+    """
+    Retrieve saved listings. With seen_within_days, only those seen in
+    an import within that many days; older ones were probably removed
+    from the site.
+    """
+
+    query = "SELECT * FROM listings"
+    params = ()
+
+    if seen_within_days is not None:
+        query += " WHERE last_seen_at >= datetime('now', ?)"
+        params = (f"-{int(seen_within_days)} days",)
 
     connection = get_connection()
 
     try:
-        cursor = connection.execute("""
-            SELECT *
-            FROM listings
-            ORDER BY id
-        """)
+        cursor = connection.execute(query + " ORDER BY id", params)
 
         return [dict(row) for row in cursor.fetchall()]
 
