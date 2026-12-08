@@ -143,6 +143,9 @@ def save_listing(listing):
         # New listing
         if existing is None:
 
+            # last_seen_at is set here: in a database migrated with
+            # ALTER TABLE the column has no default and would stay NULL,
+            # hiding the new listing as "not seen for 14+ days".
             cursor = connection.execute("""
                 INSERT INTO listings (
                     source,
@@ -156,9 +159,10 @@ def save_listing(listing):
                     building_age,
                     metro_walking_minutes,
                     nearest_station,
-                    listing_url
+                    listing_url,
+                    last_seen_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
             """, (
                 listing.source,
                 listing.source_listing_id,

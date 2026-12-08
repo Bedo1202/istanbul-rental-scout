@@ -251,3 +251,39 @@ def test_room_types_take_turns_for_listing_pages():
 
     assert sorted(r["ilan_no"] for r in result["records"]) == ["2000", "3001"]
     assert result["deferred"] == 4
+
+
+def test_cheapest_listing_of_a_room_type_is_opened_first_in_any_district():
+
+    # The district searched last (Pendik) has the cheaper 3+1: with room
+    # for one listing page it is opened, not the first district's.
+    pages = {
+        f"{BASE}/robots.txt": (200, "User-Agent: *\nAllow: /\n"),
+        search_url("Kadikoy", "3+1"): (200, page(ld("3001", 44000, "3+1"))),
+        search_url("Pendik", "3+1"): (200, page(ld("3002", 30000, "3+1"))),
+    }
+    for listing_id in ["3001", "3002"]:
+        pages[f"{BASE}/ilan/daire-{listing_id}"] = (200, DETAIL)
+
+    profile = dict(PROFILE, locations=["Kadikoy", "Pendik"], room_types=[
+        {"rooms": "3+1", "budget": {"min": 20000, "max": 45000}},
+    ])
+
+    def transport(url, user_agent, timeout=20):
+        return pages.get(url, (404, ""))
+
+    fetcher = PoliteFetcher(BASE, transport=transport, sleep=lambda s: None)
+
+    result = emlakjet.scrape(profile, fetcher, max_details=1, log=lambda s: None)
+
+    assert [r["ilan_no"] for r in result["records"]] == ["3002"]
+    assert result["deferred"] == 1
+
+
+def test_listing_price_key_puts_missing_prices_last():
+
+    items = [{"fiyat": None}, {"fiyat": 30000}, {"fiyat": True}, {"fiyat": 20000}]
+
+    assert [i["fiyat"] for i in sorted(items, key=emlakjet.listing_price_key)] == [
+        20000, 30000, None, True
+    ]

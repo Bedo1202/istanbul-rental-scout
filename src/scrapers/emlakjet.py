@@ -295,6 +295,17 @@ def is_candidate(listing, profile, margin=0.0):
     return normalize_text(listing.get("ilce")) in allowed
 
 
+def listing_price_key(item):
+    """Sort key: cheapest first, listings without a price last."""
+
+    price = item.get("fiyat")
+
+    if isinstance(price, bool) or not isinstance(price, (int, float)):
+        return (1, 0)
+
+    return (0, price)
+
+
 def scrape(
     profile, fetcher, max_details=30, pages=MAX_PAGES,
     known_ids=frozenset(), log=print
@@ -389,7 +400,10 @@ def scrape(
 
     # Listing pages for in-budget candidates are opened first, and the
     # room types take turns (2+1, 3+1, 2+1, ...), so a large backlog of
-    # one room type cannot keep the others waiting for days.
+    # one room type cannot keep the others waiting for days. Within a
+    # room type the cheapest listing goes first, whatever its district:
+    # in search order the last district never got a turn.
+    new.sort(key=listing_price_key)
     turn = {}
     taken = {}
 
