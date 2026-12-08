@@ -8,7 +8,7 @@ from pathlib import Path
 
 from analysis.filter_engine import filter_listings
 from analysis.scoring_engine import score_listing
-from analysis.duplicates import collapse_duplicates
+from analysis.duplicates import collapse_duplicates, duplicate_key
 from notifications.panel import write_panel
 
 from collectors.csv_collector import CSVCollector
@@ -295,6 +295,66 @@ STALE_AFTER_DAYS = 14
 METRO_UNKNOWN_REASON = "Metro distance information missing"
 
 
+def hide_copies_of_deleted():
+    """
+    A flat deleted from the panel stays deleted when it is posted again
+    under a new listing number: listings that count as the same flat
+    (see analysis.duplicates) as a deleted one are deleted too.
+    Returns the number of listings deleted this way.
+    """
+
+    deleted = {
+        duplicate_key(listing)
+        for listing in get_all_listings(hidden=True)
+    }
+
+    if not deleted:
+        return 0
+
+    return db_manager.set_hidden([
+        listing["id"] for listing in get_all_listings()
+        if duplicate_key(listing) in deleted
+    ])
+
+
+def restore_with_copies(listing_ids):
+    """
+    Bring deleted listings back together with every deleted copy of the
+    same flat; a copy left deleted would delete them again on the next
+    load (hide_copies_of_deleted). Returns the number restored.
+    """
+
+    wanted = {int(listing_id) for listing_id in listing_ids}
+    deleted = get_all_listings(hidden=True)
+    keys = {
+        duplicate_key(listing) for listing in deleted
+        if listing["id"] in wanted
+    }
+
+    return db_manager.set_hidden(
+        wanted | {
+            listing["id"] for listing in deleted
+            if duplicate_key(listing) in keys
+        },
+        hidden=False
+    )
+
+
+def load_listings():
+    """
+    (active listings, listings deleted from the panel), both only those
+    seen within STALE_AFTER_DAYS. Copies of deleted flats are deleted
+    first.
+    """
+
+    hide_copies_of_deleted()
+
+    return (
+        get_all_listings(seen_within_days=STALE_AFTER_DAYS),
+        get_all_listings(seen_within_days=STALE_AFTER_DAYS, hidden=True),
+    )
+
+
 def score_items(items, profile):
     """
     Score filter results, sort them best first and show re-posted
@@ -554,7 +614,9 @@ def main(argv=None):
     profile = load_search_profile()
 
     # 2. Retrieve listings from database (those still on the site)
-    listings = get_all_listings(seen_within_days=STALE_AFTER_DAYS)
+    #    Listings deleted from the panel (and copies of them) are left
+    #    out everywhere.
+    listings, hidden = load_listings()
     stored = len(get_all_listings())
 
     print(f"\nTotal listings: {len(listings)}")
@@ -564,6 +626,9 @@ def main(argv=None):
             f"Not seen for {STALE_AFTER_DAYS}+ days (probably removed): "
             f"{stored - len(listings)}"
         )
+
+    if hidden:
+        print(f"Deleted from the panel (not reported): {len(hidden)}")
 
     # 3. Filter listings
     results = filter_listings(
@@ -632,7 +697,7 @@ def main(argv=None):
     #    report: a panel problem never stops the report or the email.
     if args.write_report:
         try:
-            path = write_panel(listings, profile, REPORTS_DIR)
+            path = write_panel(listings, profile, REPORTS_DIR, hidden)
             print(f"Panel written: {path}")
         except Exception as error:      # noqa: BLE001
             print(f"PANEL_FAILED: {type(error).__name__}: {error}")

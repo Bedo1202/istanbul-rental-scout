@@ -65,13 +65,15 @@ Write-Output "Görev kaydedildi: $taskName"
 Write-Output "Her gün saat $Time"
 Write-Output "Sonraki çalışma: $($info.NextRunTime)"
 
-# Panel (data\reports\panel.html) is rebuilt by every daily run.
-$panel = Join-Path $root 'data\reports\panel.html'
+# The shortcut starts the panel server without a console window: the
+# panel is built from the database and listings can be deleted from it.
+# The server stops by itself after 30 idle minutes.
+$pythonw = Join-Path $root '.venv\Scripts\pythonw.exe'
+$server = Join-Path $root 'src\panel_server.py'
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
-$link.TargetPath = $panel
-$link.Description = 'Istanbul Rental Scout: tüm ilanlar'
+$link.TargetPath = $pythonw
+$link.Arguments = "`"$server`""
+$link.WorkingDirectory = $root
+$link.Description = 'Istanbul Rental Scout: tüm ilanlar (silme düğmeli panel)'
 $link.Save()
 Write-Output "Masaüstü kısayolu: $shortcut"
-if (-not (Test-Path $panel)) {
-    Write-Output 'Panel ilk akşam çalışmasından sonra oluşacak (ya da: python src\build_panel.py).'
-}

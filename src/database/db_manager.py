@@ -107,6 +107,17 @@ def initialize_database():
             )
         """)
 
+        # Listings deleted from the panel: never reported or shown as
+        # active again (the row stays, so a later import of the same
+        # listing number does not bring it back).
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS hidden_listings (
+                listing_id INTEGER PRIMARY KEY,
+                hidden_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                FOREIGN KEY (listing_id) REFERENCES listings(id)
+            )
+        """)
+
         connection.commit()
 
     finally:
@@ -275,19 +286,34 @@ def changed_details(stored, listing):
     return changes
 
 
-def get_all_listings(seen_within_days=None):
+def get_all_listings(seen_within_days=None, hidden=False):
     """
     Retrieve saved listings. With seen_within_days, only those seen in
     an import within that many days; older ones were probably removed
     from the site.
+
+    hidden: False (default) leaves out listings deleted from the panel,
+    True returns only those, None returns both.
     """
 
-    query = "SELECT * FROM listings"
-    params = ()
+    conditions = []
+    params = []
 
     if seen_within_days is not None:
-        query += " WHERE last_seen_at >= datetime('now', ?)"
-        params = (f"-{int(seen_within_days)} days",)
+        conditions.append("last_seen_at >= datetime('now', ?)")
+        params.append(f"-{int(seen_within_days)} days")
+
+    if hidden is not None:
+        conditions.append(
+            ("" if hidden else "NOT ")
+            + "EXISTS (SELECT 1 FROM hidden_listings h "
+            "WHERE h.listing_id = listings.id)"
+        )
+
+    query = "SELECT * FROM listings"
+
+    if conditions:
+        query += " WHERE " + " AND ".join(conditions)
 
     connection = get_connection()
 
@@ -295,6 +321,40 @@ def get_all_listings(seen_within_days=None):
         cursor = connection.execute(query + " ORDER BY id", params)
 
         return [dict(row) for row in cursor.fetchall()]
+
+    finally:
+        connection.close()
+
+
+def set_hidden(listing_ids, hidden=True):
+    """
+    Delete listings from the panel (hidden=True) or bring them back.
+    Unknown ids are ignored. Returns the number of listings changed.
+    """
+
+    ids = sorted({int(listing_id) for listing_id in listing_ids})
+    changed = 0
+
+    connection = get_connection()
+
+    try:
+        for listing_id in ids:
+            if hidden:
+                cursor = connection.execute(
+                    "INSERT OR IGNORE INTO hidden_listings (listing_id) "
+                    "SELECT id FROM listings WHERE id = ?",
+                    (listing_id,)
+                )
+            else:
+                cursor = connection.execute(
+                    "DELETE FROM hidden_listings WHERE listing_id = ?",
+                    (listing_id,)
+                )
+
+            changed += cursor.rowcount
+
+        connection.commit()
+        return changed
 
     finally:
         connection.close()

@@ -267,9 +267,8 @@ hours, price dropped, furnished only), sorting by score, price, metro
 time or date, and per listing the price history, first/last seen, when
 it was reported and re-posted copies.
 
-Every daily run rebuilds it; the schedule installer puts a
-"Kiralık İlan Paneli" shortcut on the desktop. To rebuild it by hand
-(nothing is imported or reported):
+Every daily run rebuilds it. To rebuild it by hand (nothing is imported
+or reported):
 
 ```powershell
 python src/build_panel.py
@@ -277,6 +276,29 @@ python src/build_panel.py
 
 It is a single file that loads nothing from the internet; the data is
 embedded in it and stays on this computer.
+
+### Deleting listings
+
+The "Kiralık İlan Paneli" desktop shortcut (made by the schedule
+installer) opens the panel through a small local server:
+
+```powershell
+python src/panel_server.py
+```
+
+Served this way, each listing has a **Sil** button. A deleted listing
+(and its re-posted copies) goes into the `hidden_listings` table. A copy
+posted later under a new listing number (same title, price, district,
+neighborhood and rooms, see "duplicates") is deleted automatically on
+the next run or panel load; a re-post at another price is not. It is
+never reported again, price drops included, and moves to the
+**Silinen** tab, where **Geri al** brings it back. Use it for flats you
+would not rent at any price. Its listing page is not opened again; its
+price is still recorded from the search pages.
+
+The server listens on 127.0.0.1 only, changes data only with a random
+token from the page it served, and stops after 30 idle minutes. Opened
+directly as a file, the panel has no delete buttons.
 
 ## Daily automatic run (Windows)
 

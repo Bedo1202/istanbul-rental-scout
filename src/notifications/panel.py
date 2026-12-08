@@ -6,6 +6,10 @@ with filters, sorting, price history and links.
 Written to data/reports/panel.html by every daily run (and by
 `python src/build_panel.py`). The page loads nothing from the internet;
 the data is embedded in it.
+
+Served by `python src/panel_server.py` the page also gets a "Sil"
+button per listing: deleted listings move to a "Silinen" tab (with an
+undo button) and are never reported again.
 """
 
 import json
@@ -104,6 +108,8 @@ def _row(item, status, history, notified):
         "metro": listing.get("metro_walking_minutes"),
         "station": listing.get("nearest_station"),
         "status": status,
+        # Status before deletion: where "Geri al" puts the listing back.
+        "base_status": item.get("base_status", status),
         "reasons": [REASONS_TR.get(r, r) for r in item["reasons"]],
         "score": item["scoring"]["score"],
         "coverage": item["scoring"]["coverage"],
@@ -115,24 +121,35 @@ def _row(item, status, history, notified):
             safe_url(copy.get("listing_url"))
             for copy in item.get("duplicates", [])
         ],
+        "copy_ids": [
+            copy["id"] for copy in item.get("duplicates", [])
+            if copy.get("id") is not None
+        ],
     }
 
 
-def panel_rows(listings, profile, history=None, notified=None):
+def panel_rows(listings, profile, history=None, notified=None, hidden=()):
     """
     One row per flat: every listing evaluated and scored; re-posted
     copies are shown once (as in the report), best score first.
+    Listings deleted from the panel (`hidden`) get the status "hidden".
     """
 
     history = history or {}
     notified = notified or {}
 
     groups = {status: [] for status in STATUSES.values()}
+    groups["hidden"] = []
 
-    for listing in listings:
+    for listing, is_hidden in (
+        [(item, False) for item in listings]
+        + [(item, True) for item in hidden]
+    ):
         evaluation = evaluate_listing(listing, profile)
+        status = "hidden" if is_hidden else STATUSES[evaluation["status"]]
 
-        groups[STATUSES[evaluation["status"]]].append({
+        groups[status].append({
+            "base_status": STATUSES[evaluation["status"]],
             "listing": listing,
             "reasons": evaluation["reasons"],
             "scoring": score_listing(listing, profile),
@@ -164,21 +181,34 @@ def _embed_json(data):
     )
 
 
-def render_panel(rows, generated_at):
+def render_panel(rows, generated_at, api_token=None):
+    """
+    The panel page. With api_token (only when panel_server serves it)
+    the page can delete listings through the server.
+    """
+
     payload = {
         "generated": generated_at.strftime("%Y-%m-%d %H:%M"),
         "generated_iso": generated_at.astimezone().isoformat(),
         "rows": rows,
+        "api_token": api_token,
     }
 
     return PANEL_TEMPLATE.replace("__DATA__", _embed_json(payload))
 
 
-def write_panel(listings, profile, reports_dir, now=None):
-    """Write the panel page (atomically) and return its path."""
+def build_rows(listings, profile, hidden=()):
+    """Panel rows with price history and notification dates."""
 
     history, notified = load_history_and_notifications()
-    rows = panel_rows(listings, profile, history, notified)
+
+    return panel_rows(listings, profile, history, notified, hidden)
+
+
+def write_panel(listings, profile, reports_dir, hidden=(), now=None):
+    """Write the panel page (atomically) and return its path."""
+
+    rows = build_rows(listings, profile, hidden)
 
     reports_dir = Path(reports_dir)
     reports_dir.mkdir(parents=True, exist_ok=True)
@@ -275,6 +305,17 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
   .b-ok { background: var(--good-soft); color: var(--good); font-weight: 600; }
   .b-reason { background: var(--bad-soft); color: var(--bad); }
   .b-check { background: var(--warn-soft); color: var(--warn); }
+  .b-hidden { background: var(--border); color: var(--muted); }
+  .del { font: inherit; font-size: 13px; background: none;
+    border: 1px solid var(--border); border-radius: 6px; color: var(--bad);
+    cursor: pointer; padding: 3px 9px; white-space: nowrap; }
+  .del:hover { background: var(--bad-soft); border-color: var(--bad); }
+  .del.undo { color: var(--accent); }
+  .del.undo:hover { background: var(--accent-soft); border-color: var(--accent); }
+  .del:disabled { opacity: .5; cursor: wait; }
+  .notice { margin: 0 0 12px; padding: 9px 12px; border-radius: 8px;
+    background: var(--warn-soft); color: var(--warn); font-size: 14px; }
+  .notice[hidden] { display: none; }
   .was { color: var(--muted); text-decoration: line-through; font-size: 13px; }
   .more { font: inherit; font-size: 13px; background: none; border: 0;
     color: var(--accent); cursor: pointer; padding: 0; }
@@ -308,6 +349,7 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
     <label class="check"><input type="checkbox" id="onlyFurnished"> Yalnız eşyalı</label>
     <button type="button" class="reset" id="reset">Filtreleri temizle</button>
   </form>
+  <p class="notice" id="notice" role="status" hidden></p>
   <p class="shown" id="shown" aria-live="polite"></p>
   <div class="table-wrap">
     <table>
@@ -319,6 +361,7 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
         <th class="num"><button type="button" data-sort="price">Fiyat</button></th>
         <th class="num"><button type="button" data-sort="score">Puan</button></th>
         <th><button type="button" data-sort="added">Eklendi</button></th>
+        <th id="actionHead"><span class="meta">Sil</span></th>
       </tr></thead>
       <tbody id="rows"></tbody>
     </table>
@@ -332,11 +375,17 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
   var DATA = JSON.parse(document.getElementById("panel-data").textContent);
   var ROWS = DATA.rows;
   var GENERATED = new Date(DATA.generated_iso);
+  var TOKEN = DATA.api_token;
+  var COLS = TOKEN ? 8 : 7;
   var TABS = [
     ["match", "Uygun"], ["check", "Kontrol et"],
     ["rejected", "Elenen"], ["all", "Tümü"]
   ];
-  var STATUS_TEXT = { match: "Uygun", check: "Kontrol et", rejected: "Elenen" };
+  if (TOKEN || ROWS.some(function (r) { return r.status === "hidden"; })) {
+    TABS.push(["hidden", "Silinen"]);
+  }
+  var STATUS_TEXT = { match: "Uygun", check: "Kontrol et", rejected: "Elenen",
+                      hidden: "Silinen" };
   var state = { tab: "match", sort: "score", dir: -1, open: {} };
 
   function $(id) { return document.getElementById(id); }
@@ -387,7 +436,9 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
     var maxPrice = parseFloat($("maxPrice").value);
     var maxMetro = parseFloat($("maxMetro").value);
     return ROWS.filter(function (r) {
-      if (!ignoreTab && state.tab !== "all" && r.status !== state.tab) return false;
+      if (!ignoreTab) {
+        if (state.tab === "all" ? r.status === "hidden" : r.status !== state.tab) return false;
+      }
       if (district && r.district !== district) return false;
       if (rooms && r.rooms !== rooms) return false;
       if (!isNaN(maxPrice) && r.price > maxPrice) return false;
@@ -418,7 +469,8 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
     var tabs = $("tabs");
     tabs.textContent = "";
     TABS.forEach(function (t) {
-      var count = t[0] === "all" ? base.length :
+      var count = t[0] === "all" ?
+        base.filter(function (r) { return r.status !== "hidden"; }).length :
         base.filter(function (r) { return r.status === t[0]; }).length;
       var b = el("button", "tab", t[1]);
       b.type = "button";
@@ -432,7 +484,7 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
 
   function detailRow(r) {
     var tr = el("tr", "detail-row");
-    var td = el("td"); td.colSpan = 7;
+    var td = el("td"); td.colSpan = COLS;
     var grid = el("div", "detail");
 
     var why = el("div");
@@ -498,11 +550,12 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
     } else { title.appendChild(el("span", null, r.title)); }
     var badges = el("div");
     if (state.tab === "all") badges.appendChild(el("span",
-      r.status === "match" ? "badge b-ok" : r.status === "check" ? "badge b-check" : "badge b-reason",
+      r.status === "match" ? "badge b-ok" : r.status === "check" ? "badge b-check" :
+      r.status === "hidden" ? "badge b-hidden" : "badge b-reason",
       STATUS_TEXT[r.status]));
     if (isNew(r)) badges.appendChild(el("span", "badge b-new", "Yeni"));
     if (dropped(r)) badges.appendChild(el("span", "badge b-drop", "Fiyat düştü"));
-    if (r.status !== "match") r.reasons.forEach(function (x) {
+    if (r.status !== "match" && r.status !== "hidden") r.reasons.forEach(function (x) {
       badges.appendChild(el("span", r.status === "check" ? "badge b-check" : "badge b-reason", x));
     });
     if (r.copies.length) badges.appendChild(el("span", "meta", "+" + r.copies.length + " kopya "));
@@ -540,7 +593,47 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
 
     tr.appendChild(el("td", "num", String(r.score)));
     tr.appendChild(el("td", "meta", dateText(r.added)));
+
+    if (TOKEN) {
+      var action = el("td");
+      var undo = r.status === "hidden";
+      var del = el("button", undo ? "del undo" : "del", undo ? "Geri al" : "Sil");
+      del.type = "button";
+      del.title = undo ? "İlanı panele ve raporlara geri getir" :
+        "Bu ilanı bir daha gösterme ve raporlama";
+      del.setAttribute("aria-label", (undo ? "Geri al: " : "Sil: ") + (r.title || "ilan"));
+      del.addEventListener("click", function () { setHidden(r, !undo, del); });
+      action.appendChild(del);
+      tr.appendChild(action);
+    }
     return tr;
+  }
+
+  function showNotice(text) {
+    var n = $("notice");
+    n.textContent = text || "";
+    n.hidden = !text;
+  }
+
+  function setHidden(row, hide, button) {
+    button.disabled = true;
+    var ids = [row.id].concat(row.copy_ids || []);
+    fetch("/api/hidden", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Panel-Token": TOKEN },
+      body: JSON.stringify({ ids: ids, hidden: hide })
+    }).then(function (response) {
+      if (!response.ok) throw new Error(response.status);
+      return response.json();
+    }).then(function () {
+      row.status = hide ? "hidden" : row.base_status;
+      showNotice(hide ? "Silindi: " + (row.title || "ilan") +
+        " (Silinen sekmesinden geri alabilirsin)" : "");
+      render();
+    }).catch(function () {
+      button.disabled = false;
+      showNotice("Kaydedilemedi. Panel sunucusu kapanmış olabilir: paneli masaüstü kısayolundan yeniden aç.");
+    });
   }
 
   function renderRows() {
@@ -553,7 +646,7 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
     });
     if (!rows.length) {
       var tr = el("tr"), td = el("td", "empty", "Bu filtrelerle ilan yok.");
-      td.colSpan = 7; tr.appendChild(td); body.appendChild(tr);
+      td.colSpan = COLS; tr.appendChild(td); body.appendChild(tr);
     }
     $("shown").textContent = rows.length + " ilan gösteriliyor";
     document.querySelectorAll("th button[data-sort]").forEach(function (b) {
@@ -562,7 +655,7 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
     });
   }
 
-  function render() { renderTabs(); renderRows(); }
+  function render() { renderSummary(); renderTabs(); renderRows(); }
 
   document.querySelectorAll("th button[data-sort]").forEach(function (b) {
     b.addEventListener("click", function () {
@@ -578,13 +671,20 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
     $("filters").reset(); render();
   });
 
-  var counts = { match: 0, check: 0, rejected: 0 };
-  ROWS.forEach(function (r) { counts[r.status] += 1; });
-  $("sub").textContent = "Güncellendi: " + DATA.generated + " · " +
-    counts.match + " uygun, " + counts.check + " kontrol edilecek, " +
-    counts.rejected + " elenen";
+  if (!TOKEN) $("actionHead").remove();
+
+  function renderSummary() {
+    var counts = { match: 0, check: 0, rejected: 0, hidden: 0 };
+    ROWS.forEach(function (r) { counts[r.status] += 1; });
+    $("sub").textContent = "Güncellendi: " + DATA.generated + " · " +
+      counts.match + " uygun, " + counts.check + " kontrol edilecek, " +
+      counts.rejected + " elenen" +
+      (counts.hidden ? ", " + counts.hidden + " silinen" : "");
+  }
   $("foot").textContent = "Siteden kalkmamış ilanlar (son 14 günde görülenler). " +
-    "Metro süreleri ilan konumundan tahmin edilir. Bu sayfa her akşamki çalışmada yenilenir.";
+    "Metro süreleri ilan konumundan tahmin edilir. " +
+    (TOKEN ? "Silinen ilanlar bir daha raporlanmaz; Silinen sekmesinden geri alınabilir." :
+     "İlan silmek için paneli masaüstündeki \u201cKiralık İlan Paneli\u201d kısayolundan aç.");
 
   render();
 })();
