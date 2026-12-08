@@ -45,6 +45,17 @@ def pipeline_env(tmp_path, monkeypatch):
     monkeypatch.setattr(main, "send_email", forbidden)
     monkeypatch.setattr(smtplib, "SMTP", forbidden)
 
+    # The sample listings include Kadikoy: keep it searched here, whatever
+    # districts the live profile has.
+    load_profile = main.load_search_profile
+
+    def sample_profile():
+        profile = load_profile()
+        profile["locations"] = list(profile["locations"]) + ["Kadikoy"]
+        return profile
+
+    monkeypatch.setattr(main, "load_search_profile", sample_profile)
+
     return {
         "db_path": test_db_path,
         "json_path": json_path,
