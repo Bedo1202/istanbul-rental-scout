@@ -2,7 +2,7 @@
 import re
 
 from analysis.text import normalize_text
-from analysis.transit import nearest_station, station_label
+from analysis.transit import nearest_station, station_label, valid_coordinates
 from models.listing import Listing
 
 
@@ -243,14 +243,20 @@ def normalize_listing(raw_data, source):
     )
     station_name = None
 
+    latitude = parse_coordinate(
+        get_value(raw_data, "latitude", "lat", "enlem")
+    )
+    longitude = parse_coordinate(
+        get_value(raw_data, "longitude", "lng", "lon", "boylam")
+    )
+
+    # Coordinates outside Istanbul are wrong data: not stored.
+    if not valid_coordinates(latitude, longitude):
+        latitude = longitude = None
+
     # Without a given walking time, estimate it from the coordinates.
     if metro_minutes is None:
-        station = nearest_station(
-            parse_coordinate(get_value(raw_data, "latitude", "lat", "enlem")),
-            parse_coordinate(
-                get_value(raw_data, "longitude", "lng", "lon", "boylam")
-            )
-        )
+        station = nearest_station(latitude, longitude)
 
         if station is not None:
             metro_minutes = station["minutes"]
@@ -274,7 +280,9 @@ def normalize_listing(raw_data, source):
             get_value(raw_data, "building_age", "bina_yasi")
         ),
         metro_walking_minutes=metro_minutes,
-        nearest_station=station_name
+        nearest_station=station_name,
+        latitude=latitude,
+        longitude=longitude
     )
 
 

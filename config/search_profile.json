@@ -34,6 +34,34 @@
     "preferred_walking_minutes": 10,
     "maximum_walking_minutes": 25
   },
+  "destinations": [
+    {
+      "key": "kulliye",
+      "name": "Külliye",
+      "label": "Marmara Üniversitesi RTE Külliyesi",
+      "lat": 40.96,
+      "lng": 29.134,
+      "good_minutes": 25,
+      "max_minutes": 70,
+      "weight": 40
+    },
+    {
+      "key": "kadikoy",
+      "name": "Kadıköy",
+      "label": "Kadıköy merkez (iskele, M4)",
+      "lat": 40.9905,
+      "lng": 29.0245,
+      "good_minutes": 30,
+      "max_minutes": 75,
+      "weight": 20
+    }
+  ],
+  "opportunity": {
+    "market_weight": 25,
+    "score_weight": 15,
+    "market_range_pct": 20,
+    "badge_score": 70
+  },
   "scoring": {
     "price": 35,
     "location": 30,

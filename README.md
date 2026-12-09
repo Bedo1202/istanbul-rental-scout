@@ -277,6 +277,33 @@ python src/build_panel.py
 It is a single file that loads nothing from the internet; the data is
 embedded in it and stays on this computer.
 
+### Opportunities (Fırsatlar)
+
+The panel opens on the **Fırsatlar** tab: suitable listings sorted by an
+opportunity score (0-100) built for the places you go to often, set in
+`destinations` of the search profile (now Marmara Üniversitesi RTE
+Külliyesi and Kadıköy):
+
+- **Trip time** to each destination, estimated without any request
+  (`src/analysis/commute.py`): walk or bus to a station, M4 / M5 / M8 /
+  Marmaray with waits and transfers, then walk or bus to the place; or
+  directly when that is faster. Expect about ±10 minutes. Full points up
+  to `good_minutes`, none from `max_minutes`.
+- **Comparable price** (`src/analysis/market.py`): the median of other
+  listings with the same rooms and furnished status in the neighborhood
+  (or district when there are fewer than 4). Only listings around the
+  budget are scraped, so the median is a little below the whole market.
+- The listing's normal **score**.
+
+Weights are in `opportunity` and each destination's `weight`. Listings
+at or above `badge_score` get a **Fırsat** badge. Trip times need the
+listing's coordinates; for listings stored before coordinates were
+kept, fill them in once from the import files:
+
+```powershell
+python scripts/backfill_coordinates.py
+```
+
 ### Deleting listings
 
 The "Kiralık İlan Paneli" desktop shortcut (made by the schedule

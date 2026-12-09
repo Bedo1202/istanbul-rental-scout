@@ -19,6 +19,8 @@ from pathlib import Path
 
 from analysis.duplicates import collapse_duplicates
 from analysis.filter_engine import evaluate_listing
+from analysis.market import market_index
+from analysis.opportunity import destinations, opportunity, opportunity_settings
 from analysis.scoring_engine import score_listing
 from database import db_manager
 from notifications.notification_manager import initialize_notification_table
@@ -125,6 +127,13 @@ def _row(item, status, history, notified):
             copy["id"] for copy in item.get("duplicates", [])
             if copy.get("id") is not None
         ],
+        # Opportunity: trips to the user's places, price against
+        # comparable listings, and the combined score.
+        "opportunity": item["opportunity"]["score"],
+        "opportunity_coverage": item["opportunity"]["coverage"],
+        "trips": item["opportunity"]["trips"],
+        "market": item["opportunity"]["market"],
+        "market_diff": (item["opportunity"]["market"] or {}).get("diff_pct"),
     }
 
 
@@ -138,6 +147,10 @@ def panel_rows(listings, profile, history=None, notified=None, hidden=()):
     history = history or {}
     notified = notified or {}
 
+    # Comparables: every listing still on the site, deleted ones too
+    # (they are still part of the market).
+    index = market_index(list(listings) + list(hidden))
+
     groups = {status: [] for status in STATUSES.values()}
     groups["hidden"] = []
 
@@ -148,11 +161,16 @@ def panel_rows(listings, profile, history=None, notified=None, hidden=()):
         evaluation = evaluate_listing(listing, profile)
         status = "hidden" if is_hidden else STATUSES[evaluation["status"]]
 
+        scoring = score_listing(listing, profile)
+
         groups[status].append({
             "base_status": STATUSES[evaluation["status"]],
             "listing": listing,
             "reasons": evaluation["reasons"],
-            "scoring": score_listing(listing, profile),
+            "scoring": scoring,
+            "opportunity": opportunity(
+                listing, scoring["score"], profile, index
+            ),
         })
 
     rows = []
@@ -181,7 +199,25 @@ def _embed_json(data):
     )
 
 
-def render_panel(rows, generated_at, api_token=None):
+def panel_places(profile):
+    """The user's destinations and the opportunity badge threshold."""
+
+    profile = profile or {}
+
+    return {
+        "places": [
+            {
+                "key": place["key"],
+                "name": place.get("name") or place["key"],
+                "label": place.get("label") or place.get("name") or place["key"],
+            }
+            for place in destinations(profile)
+        ],
+        "badge_score": opportunity_settings(profile)["badge_score"],
+    }
+
+
+def render_panel(rows, generated_at, api_token=None, profile=None):
     """
     The panel page. With api_token (only when panel_server serves it)
     the page can delete listings through the server.
@@ -193,6 +229,7 @@ def render_panel(rows, generated_at, api_token=None):
         "rows": rows,
         "api_token": api_token,
     }
+    payload.update(panel_places(profile))
 
     return PANEL_TEMPLATE.replace("__DATA__", _embed_json(payload))
 
@@ -217,7 +254,8 @@ def write_panel(listings, profile, reports_dir, hidden=(), now=None):
     partial = path.with_suffix(".html.part")
 
     partial.write_text(
-        render_panel(rows, now or datetime.now()), encoding="utf-8"
+        render_panel(rows, now or datetime.now(), profile=profile),
+        encoding="utf-8"
     )
     os.replace(partial, path)
 
@@ -306,6 +344,13 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
   .b-reason { background: var(--bad-soft); color: var(--bad); }
   .b-check { background: var(--warn-soft); color: var(--warn); }
   .b-hidden { background: var(--border); color: var(--muted); }
+  .b-best { background: var(--good); color: #fff; font-weight: 600; }
+  .cheap { color: var(--good); font-size: 13px; white-space: nowrap; }
+  .dear { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .trip { white-space: nowrap; }
+  .trip b { font-weight: 600; }
+  th .sorts { display: flex; gap: 8px; }
+  .opp { font-weight: 700; }
   .del { font: inherit; font-size: 13px; background: none;
     border: 1px solid var(--border); border-radius: 6px; color: var(--bad);
     cursor: pointer; padding: 3px 9px; white-space: nowrap; }
@@ -343,10 +388,12 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
     <label>İlçe <select id="district"><option value="">Tümü</option></select></label>
     <label>Oda <select id="rooms"><option value="">Tümü</option></select></label>
     <label>En fazla fiyat (TL) <input type="number" id="maxPrice" min="0" step="1000"></label>
+    <span id="placeFilters" style="display:contents"></span>
     <label>Metroya en fazla (dk) <input type="number" id="maxMetro" min="0" step="1"></label>
     <label class="check"><input type="checkbox" id="onlyNew"> Son 24 saatte eklenen</label>
     <label class="check"><input type="checkbox" id="onlyDrop"> Fiyatı düşen</label>
     <label class="check"><input type="checkbox" id="onlyFurnished"> Yalnız eşyalı</label>
+    <label class="check"><input type="checkbox" id="onlyCheap"> Emsalinden ucuz</label>
     <button type="button" class="reset" id="reset">Filtreleri temizle</button>
   </form>
   <p class="notice" id="notice" role="status" hidden></p>
@@ -357,8 +404,10 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
         <th>İlan</th>
         <th>Konum</th>
         <th>Oda · Eşya · Bina</th>
-        <th><button type="button" data-sort="metro">Metro</button></th>
-        <th class="num"><button type="button" data-sort="price">Fiyat</button></th>
+        <th><span class="sorts" id="tripHead"><button type="button" data-sort="metro">Metro</button></span></th>
+        <th class="num"><button type="button" data-sort="price">Fiyat</button>
+          <div><button type="button" data-sort="market_diff" class="meta">Emsal farkı</button></div></th>
+        <th class="num"><button type="button" data-sort="opportunity" title="Ulaşım, emsal fiyatı ve puanın birleşimi">Fırsat</button></th>
         <th class="num"><button type="button" data-sort="score">Puan</button></th>
         <th><button type="button" data-sort="added">Eklendi</button></th>
         <th id="actionHead"><span class="meta">Sil</span></th>
@@ -376,17 +425,31 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
   var ROWS = DATA.rows;
   var GENERATED = new Date(DATA.generated_iso);
   var TOKEN = DATA.api_token;
-  var COLS = TOKEN ? 8 : 7;
+  var PLACES = DATA.places || [];
+  var BADGE = DATA.badge_score;
+  var COLS = TOKEN ? 9 : 8;
   var TABS = [
-    ["match", "Uygun"], ["check", "Kontrol et"],
+    ["best", "Fırsatlar"], ["match", "Uygun"], ["check", "Kontrol et"],
     ["rejected", "Elenen"], ["all", "Tümü"]
   ];
+  // Trip minutes as plain fields, for sorting and filtering.
+  ROWS.forEach(function (r) {
+    PLACES.forEach(function (p) {
+      var trip = r.trips && r.trips[p.key];
+      r["trip_" + p.key] = trip ? trip.minutes : null;
+    });
+  });
   if (TOKEN || ROWS.some(function (r) { return r.status === "hidden"; })) {
     TABS.push(["hidden", "Silinen"]);
   }
   var STATUS_TEXT = { match: "Uygun", check: "Kontrol et", rejected: "Elenen",
                       hidden: "Silinen" };
-  var state = { tab: "match", sort: "score", dir: -1, open: {} };
+  var state = { tab: "best", sort: "opportunity", dir: -1, open: {} };
+  function inTab(r, tab) {
+    if (tab === "all") return r.status !== "hidden";
+    if (tab === "best") return r.status === "match" || r.status === "check";
+    return r.status === tab;
+  }
 
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) {
@@ -415,6 +478,11 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
   function dropped(row) {
     return row.previous_price !== null && row.price < row.previous_price;
   }
+  function diffText(diff) {
+    if (diff === null || diff === undefined) return "";
+    if (Math.abs(diff) < 3) return "Emsaliyle aynı fiyatta";
+    return "Emsalinden %" + Math.round(Math.abs(diff)) + (diff < 0 ? " ucuz" : " pahalı");
+  }
   function norm(s) {
     return String(s || "").toLocaleLowerCase("tr-TR")
       .normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/ı/g, "i");
@@ -427,6 +495,19 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
       .sort(function (a, b) { return a.localeCompare(b, "tr"); })
       .forEach(function (v) { select.appendChild(el("option", null, v)).value = v; });
   }
+  PLACES.forEach(function (p) {
+    var label = el("label", null, p.name + "'e en fazla (dk) ");
+    label.title = p.label;
+    var input = el("input");
+    input.type = "number"; input.min = "0"; input.step = "5";
+    input.id = "max_" + p.key;
+    label.appendChild(input);
+    $("placeFilters").appendChild(label);
+    var b = el("button", null, p.name);
+    b.type = "button"; b.dataset.sort = "trip_" + p.key;
+    b.title = p.label + " (tahmini toplu taşıma süresi)";
+    $("tripHead").insertBefore(b, $("tripHead").lastChild);
+  });
   fillSelect("district", ROWS.map(function (r) { return r.district; }));
   fillSelect("rooms", ROWS.map(function (r) { return r.rooms; }));
 
@@ -436,9 +517,13 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
     var maxPrice = parseFloat($("maxPrice").value);
     var maxMetro = parseFloat($("maxMetro").value);
     return ROWS.filter(function (r) {
-      if (!ignoreTab) {
-        if (state.tab === "all" ? r.status === "hidden" : r.status !== state.tab) return false;
+      if (!ignoreTab && !inTab(r, state.tab)) return false;
+      for (var i = 0; i < PLACES.length; i++) {
+        var limit = parseFloat($("max_" + PLACES[i].key).value);
+        var minutes = r["trip_" + PLACES[i].key];
+        if (!isNaN(limit) && (minutes === null || minutes > limit)) return false;
       }
+      if ($("onlyCheap").checked && !(r.market_diff !== null && r.market_diff < 0)) return false;
       if (district && r.district !== district) return false;
       if (rooms && r.rooms !== rooms) return false;
       if (!isNaN(maxPrice) && r.price > maxPrice) return false;
@@ -469,9 +554,7 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
     var tabs = $("tabs");
     tabs.textContent = "";
     TABS.forEach(function (t) {
-      var count = t[0] === "all" ?
-        base.filter(function (r) { return r.status !== "hidden"; }).length :
-        base.filter(function (r) { return r.status === t[0]; }).length;
+      var count = base.filter(function (r) { return inTab(r, t[0]); }).length;
       var b = el("button", "tab", t[1]);
       b.type = "button";
       b.setAttribute("role", "tab");
@@ -495,6 +578,34 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
     why.appendChild(whyList);
     grid.appendChild(why);
 
+    if (PLACES.length) {
+      var trips = el("div");
+      trips.appendChild(el("h3", null, "Ulaşım (tahmini)"));
+      var tripList = el("ul");
+      PLACES.forEach(function (p) {
+        var trip = r.trips && r.trips[p.key];
+        tripList.appendChild(el("li", null, p.label + ": " +
+          (trip ? trip.minutes + " dk, " + trip.route : "konum bilinmiyor")));
+      });
+      trips.appendChild(tripList);
+      grid.appendChild(trips);
+    }
+
+    var market = el("div");
+    market.appendChild(el("h3", null, "Emsal fiyat"));
+    var marketList = el("ul");
+    if (r.market) {
+      marketList.appendChild(el("li", null, r.market.group + ": medyan " +
+        money(r.market.median) + " (" + r.market.count + " ilan)"));
+      marketList.appendChild(el("li", null, diffText(r.market_diff)));
+    } else {
+      marketList.appendChild(el("li", null, "Karşılaştıracak yeterli ilan yok"));
+    }
+    marketList.appendChild(el("li", "meta",
+      "Emsaller bütçe civarındaki ilanlar; pahalı ilanlar taranmadığı için medyan piyasanın biraz altındadır."));
+    market.appendChild(marketList);
+    grid.appendChild(market);
+
     var hist = el("div");
     hist.appendChild(el("h3", null, "Fiyat geçmişi"));
     var histList = el("ul");
@@ -513,6 +624,8 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
     infoList.appendChild(el("li", null, r.notified ?
       "Raporda bildirildi: " + dateText(r.notified) : "Henüz bildirilmedi"));
     infoList.appendChild(el("li", null, "Puan: " + r.score + "/100 (veri %" + r.coverage + ")"));
+    if (r.opportunity !== null) infoList.appendChild(el("li", null,
+      "Fırsat puanı: " + r.opportunity + "/100 (veri %" + r.opportunity_coverage + ")"));
     infoList.appendChild(el("li", null, "Kaynak: " + r.source + " #" + r.id));
     info.appendChild(infoList);
     grid.appendChild(info);
@@ -549,10 +662,14 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
       title.appendChild(a);
     } else { title.appendChild(el("span", null, r.title)); }
     var badges = el("div");
-    if (state.tab === "all") badges.appendChild(el("span",
+    if (state.tab === "all" || state.tab === "best") badges.appendChild(el("span",
       r.status === "match" ? "badge b-ok" : r.status === "check" ? "badge b-check" :
       r.status === "hidden" ? "badge b-hidden" : "badge b-reason",
       STATUS_TEXT[r.status]));
+    if (r.status !== "hidden" && r.status !== "rejected" && r.opportunity !== null &&
+        BADGE !== null && r.opportunity >= BADGE) {
+      badges.appendChild(el("span", "badge b-best", "Fırsat"));
+    }
     if (isNew(r)) badges.appendChild(el("span", "badge b-new", "Yeni"));
     if (dropped(r)) badges.appendChild(el("span", "badge b-drop", "Fiyat düştü"));
     if (r.status !== "match" && r.status !== "hidden") r.reasons.forEach(function (x) {
@@ -582,15 +699,26 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
     tr.appendChild(home);
 
     var metro = el("td");
-    metro.appendChild(el("div", null, r.metro === null ? "Bilinmiyor" : r.metro + " dk"));
-    if (r.station) metro.appendChild(el("div", "meta", r.station + " (tahmini)"));
+    PLACES.forEach(function (p) {
+      var minutes = r["trip_" + p.key];
+      var line = el("div", "trip");
+      line.appendChild(el("span", null, p.name + " "));
+      line.appendChild(el("b", null, minutes === null ? "?" : minutes + " dk"));
+      metro.appendChild(line);
+    });
+    metro.appendChild(el("div", "meta", "Metro: " +
+      (r.metro === null ? "bilinmiyor" : r.metro + " dk yürüme")));
     tr.appendChild(metro);
 
     var price = el("td", "num");
     price.appendChild(el("div", null, money(r.price)));
     if (dropped(r)) price.appendChild(el("div", "was", money(r.previous_price)));
+    if (r.market_diff !== null && Math.abs(r.market_diff) >= 3) {
+      price.appendChild(el("div", r.market_diff < 0 ? "cheap" : "dear", diffText(r.market_diff)));
+    }
     tr.appendChild(price);
 
+    tr.appendChild(el("td", "num opp", r.opportunity === null ? "?" : String(Math.round(r.opportunity))));
     tr.appendChild(el("td", "num", String(r.score)));
     tr.appendChild(el("td", "meta", dateText(r.added)));
 
@@ -661,11 +789,15 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
     b.addEventListener("click", function () {
       var key = b.dataset.sort;
       if (state.sort === key) state.dir = -state.dir;
-      else { state.sort = key; state.dir = (key === "score" || key === "added") ? -1 : 1; }
+      else {
+        state.sort = key;
+        state.dir = (key === "score" || key === "added" || key === "opportunity") ? -1 : 1;
+      }
       renderRows();
     });
   });
-  ["q", "district", "rooms", "maxPrice", "maxMetro", "onlyNew", "onlyDrop", "onlyFurnished"]
+  ["q", "district", "rooms", "maxPrice", "maxMetro", "onlyNew", "onlyDrop", "onlyFurnished", "onlyCheap"]
+    .concat(PLACES.map(function (p) { return "max_" + p.key; }))
     .forEach(function (id) { $(id).addEventListener("input", render); });
   $("reset").addEventListener("click", function () {
     $("filters").reset(); render();
@@ -682,7 +814,8 @@ PANEL_TEMPLATE = r"""<!DOCTYPE html>
       (counts.hidden ? ", " + counts.hidden + " silinen" : "");
   }
   $("foot").textContent = "Siteden kalkmamış ilanlar (son 14 günde görülenler). " +
-    "Metro süreleri ilan konumundan tahmin edilir. " +
+    "Metro ve yolculuk süreleri ilan konumundan tahmin edilir (raylı sistem + yürüme/otobüs; ±10 dk). " +
+    "Fırsat puanı: ulaşım, emsal fiyatı ve puanın birleşimi. " +
     (TOKEN ? "Silinen ilanlar bir daha raporlanmaz; Silinen sekmesinden geri alınabilir." :
      "İlan silmek için paneli masaüstündeki \u201cKiralık İlan Paneli\u201d kısayolundan aç.");
 

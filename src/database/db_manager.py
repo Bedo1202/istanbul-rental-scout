@@ -28,6 +28,8 @@ DB_PATH = resolve_db_path()
 ADDED_COLUMNS = {
     "nearest_station": "TEXT",
     "last_seen_at": "TIMESTAMP",
+    "latitude": "REAL",
+    "longitude": "REAL",
 }
 
 # Fields of a stored listing that a newer record may update. A missing
@@ -73,6 +75,8 @@ def initialize_database():
                 listing_url TEXT NOT NULL,
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
                 last_seen_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                latitude REAL,
+                longitude REAL,
                 UNIQUE(source, source_listing_id)
             )
         """)
@@ -171,9 +175,14 @@ def save_listing(listing):
                     metro_walking_minutes,
                     nearest_station,
                     listing_url,
+                    latitude,
+                    longitude,
                     last_seen_at
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                VALUES (
+                    ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+                    CURRENT_TIMESTAMP
+                )
             """, (
                 listing.source,
                 listing.source_listing_id,
@@ -186,7 +195,9 @@ def save_listing(listing):
                 listing.building_age,
                 listing.metro_walking_minutes,
                 getattr(listing, "nearest_station", None),
-                listing.listing_url
+                listing.listing_url,
+                getattr(listing, "latitude", None),
+                getattr(listing, "longitude", None)
             ))
 
             listing_id = cursor.lastrowid
@@ -227,6 +238,13 @@ def save_listing(listing):
                 getattr(listing, "nearest_station", None),
                 listing_id
             ))
+
+        # Coordinates, like the metro time, are filled in, never changed.
+        if getattr(listing, "latitude", None) is not None:
+            connection.execute("""
+                UPDATE listings SET latitude = ?, longitude = ?
+                WHERE id = ? AND latitude IS NULL
+            """, (listing.latitude, listing.longitude, listing_id))
 
         connection.execute("""
             UPDATE listings SET last_seen_at = CURRENT_TIMESTAMP

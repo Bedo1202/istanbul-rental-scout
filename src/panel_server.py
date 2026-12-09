@@ -48,9 +48,10 @@ def panel_page(token):
     db_manager.initialize_database()
 
     listings, hidden = main.load_listings()
-    rows = build_rows(listings, main.load_search_profile(), hidden)
+    profile = main.load_search_profile()
+    rows = build_rows(listings, profile, hidden)
 
-    return render_panel(rows, datetime.now(), api_token=token)
+    return render_panel(rows, datetime.now(), api_token=token, profile=profile)
 
 
 def parse_hide_request(body):
@@ -135,6 +136,20 @@ def make_handler(token, port, touch=lambda: None):
         def do_POST(self):     # noqa: N802
             touch()
 
+            # The body is read before any answer: closing a connection
+            # with unread data makes Windows abort it (the client then
+            # sees no answer at all).
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = -1
+
+            if not 0 < length <= MAX_BODY_BYTES:
+                self.close_connection = True
+                return self._json(400, {"error": "bad length"})
+
+            body = self.rfile.read(length)
+
             if not self._host_ok():
                 return self._json(403, {"error": "forbidden"})
 
@@ -152,15 +167,7 @@ def make_handler(token, port, touch=lambda: None):
                 return self._json(415, {"error": "json expected"})
 
             try:
-                length = int(self.headers.get("Content-Length", "0"))
-            except ValueError:
-                length = -1
-
-            if not 0 < length <= MAX_BODY_BYTES:
-                return self._json(400, {"error": "bad length"})
-
-            try:
-                ids, hidden = parse_hide_request(self.rfile.read(length))
+                ids, hidden = parse_hide_request(body)
             except ValueError as error:
                 return self._json(400, {"error": str(error)})
 
