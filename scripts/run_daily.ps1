@@ -37,6 +37,41 @@ function Invoke-Python([string]$arguments) {
 }
 
 
+function Wait-Network([string]$hostName, [int]$timeoutMinutes) {
+    # After the computer wakes up the task can start before the network is
+    # ready. Wait until the site's address resolves and port 443 accepts a
+    # connection (no HTTP request is sent).
+    $deadline = (Get-Date).AddMinutes($timeoutMinutes)
+    $waited = $false
+    while ($true) {
+        $client = New-Object System.Net.Sockets.TcpClient
+        try {
+            if ($client.ConnectAsync($hostName, 443).Wait(5000) -and $client.Connected) {
+                if ($waited) { Write-RunLog "Ağ hazır: $hostName" }
+                return $true
+            }
+        }
+        catch { }
+        finally { $client.Dispose() }
+
+        if ((Get-Date) -ge $deadline) { return $false }
+        if (-not $waited) {
+            Write-RunLog "Ağ henüz hazır değil; en çok $timeoutMinutes dakika bekleniyor..."
+            $waited = $true
+        }
+        Start-Sleep -Seconds 20
+    }
+}
+
+
+function Test-NetworkStop([int]$fromLine) {
+    # True when the scraper's output since $fromLine says it stopped on a
+    # network error (not on a 403/429/captcha, which must not be retried).
+    $lines = @(Get-Content -Path $log -Encoding UTF8) | Select-Object -Skip $fromLine
+    return [bool]($lines | Where-Object { $_ -like 'STOPPED: Network error*' })
+}
+
+
 function Show-Toast([string]$title, [string]$text, [string]$openPath) {
     try {
         [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
@@ -79,8 +114,23 @@ if (-not (Test-Path $python)) {
 
 # 1. Tarama. Site bizi durdurursa (çıkış kodu 1) yine de devam edilir:
 #    o ana kadar toplananlar ve mevcut ilanlar değerlendirilir.
-$scrapeCode = Invoke-Python 'src\scrape.py emlakjet --max-details 60'
-Write-RunLog "scrape.py çıkış kodu: $scrapeCode"
+#    Ağ hatasında (site engeli değil) 2 kez daha denenir.
+if (-not (Wait-Network 'www.emlakjet.com' 10)) {
+    Write-RunLog 'Ağ 10 dakikada hazır olmadı; yine de deneniyor.'
+}
+
+$scrapeCode = 1
+for ($attempt = 1; $attempt -le 3; $attempt++) {
+    $logStart = @(Get-Content -Path $log -Encoding UTF8).Count
+    $scrapeCode = Invoke-Python 'src\scrape.py emlakjet --max-details 60'
+    Write-RunLog "scrape.py çıkış kodu: $scrapeCode (deneme $attempt)"
+
+    if ($scrapeCode -eq 0 -or -not (Test-NetworkStop $logStart) -or $attempt -eq 3) { break }
+
+    Write-RunLog 'Ağ hatası; 2 dakika sonra tekrar denenecek.'
+    Start-Sleep -Seconds 120
+    Wait-Network 'www.emlakjet.com' 5 | Out-Null
+}
 
 # 2. İçeri alma, değerlendirme, rapor dosyası ve e-posta
 #    Çıkış kodu 3: rapor yazıldı ama e-posta gönderilemedi

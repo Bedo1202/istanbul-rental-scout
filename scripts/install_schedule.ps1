@@ -31,13 +31,14 @@ if ($Remove) {
 }
 
 $root = Split-Path -Parent $PSScriptRoot
-$runner = Join-Path $PSScriptRoot 'run_daily.ps1'
+$runner = Join-Path $PSScriptRoot 'run_hidden.vbs'
 
-# conhost --headless starts PowerShell without any console window
-# (-WindowStyle Hidden still flashed a window for a moment).
+# run_hidden.vbs starts PowerShell without any console window and passes on
+# its exit code (-WindowStyle Hidden flashed a window; conhost --headless
+# always reported success).
 $action = New-ScheduledTaskAction `
-    -Execute 'conhost.exe' `
-    -Argument "--headless powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$runner`"" `
+    -Execute 'wscript.exe' `
+    -Argument "//B //Nologo `"$runner`"" `
     -WorkingDirectory $root
 
 $trigger = New-ScheduledTaskTrigger -Daily -At $Time
@@ -48,7 +49,7 @@ $settings = New-ScheduledTaskSettingsSet `
     -AllowStartIfOnBatteries `
     -DontStopIfGoingOnBatteries `
     -MultipleInstances IgnoreNew `
-    -ExecutionTimeLimit (New-TimeSpan -Minutes 30)
+    -ExecutionTimeLimit (New-TimeSpan -Minutes 60)
 
 Register-ScheduledTask `
     -TaskName $taskName `

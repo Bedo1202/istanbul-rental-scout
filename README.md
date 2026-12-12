@@ -343,8 +343,12 @@ evaluation failed) also show a notification.
 Everything is logged to `data\logs\run-<date>.log` (kept 60 days).
 
 The task runs only while you are logged on, and catches up after the
-computer was off. It starts without a console window (`conhost --headless`);
-after updating the project, run the install command again to apply
+computer was off. Before scraping it waits up to 10 minutes for the network
+(a run right after wake-up used to fail on the first request), and a scrape
+that stops on a network error is retried twice, 2 minutes apart. A stop for
+403/429/captcha is never retried. It starts without a console window through
+`scripts\run_hidden.vbs`, which passes on the exit code, so a failed run
+shows in Task Scheduler's "Last Run Result"; after updating the project, run the install command again to apply
 changes to the task. It runs the code in the project folder as it is, so keep
 the folder on a branch that contains `scripts\` (for example `main`).
 `data/reports/` and `data/logs/` are git-ignored.
